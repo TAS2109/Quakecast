@@ -1025,16 +1025,26 @@ def wave_epicentral_km(t, depth_p, is_p):
       epicentral_distance  = sqrt(hypo^2 - depth^2)
     depth_p はScratch版と同じく「震源の深さ-10km」を渡す（行選択が round(depth_p/10)+1 のため）。
     """
-    row = int(math.floor(depth_p / 10.0 + 0.5)) + 1
-    row = min(max(row, 0), 70)
-    base = 6 * row + (0 if is_p else 426)
-    coef = JMA[base:base + 6]
+    # 表は深さ10km刻み（行0=0km, 行k=10k km）。最寄りの行に丸めると深さ方向に階段状にずれるため、
+    # 隣り合う2行の震源距離を線形補間する。
+    depth_true = max(depth_p + 10.0, 0.0)                 # 実際の震源の深さ（depth_pは深さ-10）
+    pos = min(max(depth_true / 10.0, 0.0), 70.0)
+    r0 = int(math.floor(pos))
+    r1 = min(r0 + 1, 70)
+    w = pos - r0
     t = np.asarray(t, dtype=np.float64)
-    hypo = np.zeros_like(t)
-    for i in range(6):
-        hypo += coef[i] * t ** (i + 1)
+
+    def _hypo(row):
+        base = 6 * row + (0 if is_p else 426)
+        coef = JMA[base:base + 6]
+        h = np.zeros_like(t)
+        for i in range(6):
+            h += coef[i] * t ** (i + 1)
+        return h
+    hypo = _hypo(r0) if (w == 0.0 or r1 == r0) else (1.0 - w) * _hypo(r0) + w * _hypo(r1)
     hypo = np.maximum(hypo, 0.0)
-    return np.sqrt(np.maximum(hypo * hypo - depth_p * depth_p, 0.0))
+    # 震源距離→震央距離は「実際の深さ」で変換する（以前は深さ-10を使っており、深い地震ほど波面が速く出ていた）
+    return np.sqrt(np.maximum(hypo * hypo - depth_true * depth_true, 0.0))
 
 
 def sanitize_p_curve(tg, p_raw):
@@ -1056,6 +1066,26 @@ def sanitize_p_curve(tg, p_raw):
     slope = float(np.clip(v[max(i - 20, 0)], 8.0, 12.0))
     out = p_raw.copy()
     out[i:] = p_raw[i - 1] + slope * (tg[i:] - tg[i - 1])
+    return np.maximum.accumulate(out)
+
+
+def sanitize_s_curve(tg, s_raw):
+    """
+    S波の近似式も、深発地震では約450〜550秒（震央距離2300〜2800km付近）から発散する
+    （波の進む速さが9〜13km/sに跳ね上がり、600秒時点で5000km超になる）。
+    立ち上がりから60秒より後で速度が8.5km/sを超えるか負になった時点以降は、直前の速度で直線外挿する。
+    （S波の見かけの水平速度は、この距離では約4.5〜7km/s）
+    """
+    v = np.gradient(s_raw, tg)
+    pos = np.where(s_raw > 0.0)[0]
+    t_on = float(tg[pos[0]]) if len(pos) else 0.0
+    bad = np.where((tg > t_on + 60.0) & ((v > 8.5) | (v < 0.0)))[0]
+    if len(bad) == 0:
+        return np.maximum.accumulate(s_raw)
+    i = int(bad[0])
+    slope = float(np.clip(v[max(i - 20, 0)], 4.5, 7.0))
+    out = s_raw.copy()
+    out[i:] = s_raw[i - 1] + slope * (tg[i:] - tg[i - 1])
     return np.maximum.accumulate(out)
 
 
@@ -1131,7 +1161,10 @@ def final_intensity(mag, depth, lat0, lon0, min_x=0.0, anomaly=True):
     return m01, dist, depth_p, src
 
 
-def realtime_frames(m01, kyori, dep_p, tf, p_curve, s_curve, tatsu):
+DECAY_SCALE = 2.5        # リアルタイム震度の減衰の速さの倍率（旧式=1.0。大きいほど早く収まる）
+
+
+def realtime_frames(m01, kyori, dep_p, tf, p_curve, s_curve, tatsu, mag=None):
     """
     強震モニタ風「リアルタイム震度」の時間変化。
     Scratch版「リアルタイム震度計さん」の移植（NumPyでベクトル化）。
@@ -1156,8 +1189,16 @@ def realtime_frames(m01, kyori, dep_p, tf, p_curve, s_curve, tatsu):
     cap_s = m01 - (1.5 + kyori / 150.0) - dterm / 52.0
     cap_s44 = np.minimum(cap_s, 4.4)
     s0 = np.minimum(m01 - (1.5 + k2 / 150.0) - dterm / 52.0, 4.6)
-    ks = ((-0.055 + dterm / 1800.0) - bai_dep / 300.0) * (0.1 + (92.0 / k2) / 12.0)
-    decay_rate = 0.005 * (1.4 + (3.5 / bai) / 4.0)
+    # --- S波到達後の立ち上がり・減衰（時間ベース） ---
+    # 旧式は「S波面からの距離」に比例して震度が増えるため、距離が遠いほど立ち上がりが極端に遅く
+    # （震央距離150kmで最大震度まで約1分）、減衰も毎秒0.017（1段階/約1分）でS波到達の60秒後から始まり、
+    # 揺れが収まるまで数分かかっていた。実際の強震モニタでは、最大は数秒〜十数秒で現れ、1段階/20〜30秒ほどで落ちる。
+    #   継続時間の目安 tdur ≒ 10^(0.5M-2.2)秒（M6:約6秒, M7:約20秒, M7.6:約40秒）
+    tdur = 10.0 ** (0.5 * float(mag) - 2.2) if mag is not None else 6.0
+    t_rise = 2.0 + 0.3 * tdur + 0.03 * k2                         # S波到達から最大震度に達するまで[秒]
+    ks_t = (m01 - s0) / t_rise                                    # 立ち上がりの速さ[震度/秒]
+    t_hold = t_rise + 0.7 * tdur + 5.0                            # S波到達から減衰が始まるまで[秒]
+    decay_rate = DECAY_SCALE * 0.005 * (1.4 + (3.5 / bai) / 4.0)  # 減衰の速さ[震度/秒]（軟弱地盤ほど長く揺れる点は従来どおり）
     floor_thr = -3.3 + (1.0 + bai * 3.0) / 4.0
     floor_val = -3.6 + (1.0 + bai * 3.0) / 4.0
 
@@ -1170,12 +1211,13 @@ def realtime_frames(m01, kyori, dep_p, tf, p_curve, s_curve, tatsu):
             zs = kyori[None, :] - s_curve[a:b, None]      # S波の残り距離（正=未到達）
             v = base[None, :] + zp * kp[None, :] * 2.0
             v_before = np.where(v > cap_s[None, :], cap_s44[None, :], v)
-            v_after = s0[None, :] + zs * ks[None, :]
+            ts_ = np.maximum(tf[a:b, None] - tatsu[None, :], 0.0)    # S波到達からの経過時間（未到達はinf→-inf側で0）
+            v_after = s0[None, :] + ts_ * ks_t[None, :]
             v = np.where(zs > 0, v_before, v_after)
             v = np.where(zp > 0, -7.0, v)
 
             over = v > m01[None, :]
-            tt = tf[a:b, None] - (tatsu[None, :] + 60.0)  # S波到達60秒後から減衰
+            tt = tf[a:b, None] - (tatsu[None, :] + t_hold[None, :])  # S波到達からt_hold秒後に減衰開始
             dec = np.where(tt > 0, tt * decay_rate[None, :], 0.0)
             v_over = np.where(dec > 0, np.maximum(m01[None, :] - dec, -10.0), m01[None, :])
             v = np.where(over, v_over, v)
@@ -1218,7 +1260,7 @@ def _tt(depth):
     if depth not in _TT_CACHE:
         dp = depth - 10.0
         p = sanitize_p_curve(TG, wave_epicentral_km(TG, dp, True))
-        s_ = np.maximum.accumulate(wave_epicentral_km(TG, dp, False))
+        s_ = sanitize_s_curve(TG, wave_epicentral_km(TG, dp, False))
         _TT_CACHE[depth] = (p, s_)
     return _TT_CACHE[depth]
 
@@ -1840,7 +1882,7 @@ def quake_core(lat0, lon0, mag, depth, dt=1.0, lite=False):
     dec_idx = dec_idx[tg[dec_idx] > 5.0]
     t_valid = float(tg[dec_idx[0]]) if len(dec_idx) else 600.0
     p_curve_f = sanitize_p_curve(tg, p_raw)
-    s_curve_f = np.maximum.accumulate(s_raw)
+    s_curve_f = sanitize_s_curve(tg, s_raw)
 
     # 各観測点のP波・S波到達時刻
     tp = np.interp(dist, p_curve_f, tg, right=np.inf)
@@ -1891,7 +1933,7 @@ def quake_core(lat0, lon0, mag, depth, dt=1.0, lite=False):
         for cur_f, arr in ((p_curve_f, p_curve), (s_curve_f, s_curve)):
             sl = (cur_f[-1] - cur_f[-201]) / (tg[-1] - tg[-201])
             arr[late] = cur_f[-1] + sl * (tf[late] - tg[-1])
-    rt = realtime_frames(m01, dist, dep_p, tf, p_curve, s_curve, tatsu)
+    rt = realtime_frames(m01, dist, dep_p, tf, p_curve, s_curve, tatsu, mag=mag)
     reach = np.isfinite(tatsu)                            # S波が届かない観測点は判定から除く
     act = np.where((rt[:, reach] >= 0.5).any(axis=1))[0] if reach.any() else []
     t_clear = float(tf[act[-1]] + dt) if len(act) else 0.0
@@ -6406,7 +6448,7 @@ function idleSkipSpeed(base,selSp){
 }
 function tick(ts){
   if(sim && playing){
-    const d=Math.min((ts-lastTs)/1000,0.1);
+    const d=Math.min((ts-lastTs)/1000,0.5);          // 0.1秒で頭打ちだと10fps未満の端末で時間が実時間より遅れ、波の進みが遅く見える
     const inTsu=tcur>=sim.tSeis;                       // 地震動の計算範囲を過ぎたら津波フェーズの速度で進める
     const lim=limT();                                  // EEWの演算が確定している時刻（これ以降は再生できない）
     const spV=$('speed').value, isAuto=(spV==='auto');
