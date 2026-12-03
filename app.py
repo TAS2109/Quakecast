@@ -1259,8 +1259,17 @@ CLEAR_CAP_S = 2400.0     # 強震モニタの表示を延ばす上限[秒]（全
 EEW_DEPTHS = [10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 80.0, 100.0, 120.0, 150.0, 200.0, 250.0,
               300.0, 350.0, 400.0, 450.0, 500.0, 550.0, 600.0, 650.0, 690.0]
 EEW_DEPTHS_COARSE = (10.0, 60.0, 150.0, 300.0, 450.0, 600.0)   # 粗い探索（広域グリッド）で試す深さ
-EEW_DEEP_KM = 150.0      # 推定震源の深さがこれ以上なら深発地震とみなし、推定震源に基づく予想震度（と警報・特別警報）は発表しない（PLUM法のみ）
-                         # （震度4以下の予報のみ。警報はPLUM法による予測のみ可）
+EEW_DEEP_KM = 150.0      # 推定震源の深さがこれ「より深い」（気象庁: 150kmより深い）と深発地震とみなし、震源とMだけの予想震度（と警報・特別警報）は発表しない（PLUM法のみ）
+                         # （警報はPLUM法による予測のみ可）
+# --- 気象庁の発表・更新条件（緊急地震速報（警報）及び（予報）について） ---------------------
+EEW_GAL100_I = 4.5       # 「100gal以上の加速度を観測」の近似: 加速度は持たないので、100galに相当する計測震度（震度5弱の下限）で代用
+EEW_FCST_MAG = 3.5       # 予報: M3.5以上
+EEW_FCST_CLS = 3         # 予報: 最大予測震度3以上
+EEW_INLAND_KM = 15.0     # 推定震源が「内陸」か「海域」か: 最寄りの陸上観測点がこの距離以内なら内陸（近似）
+EEW_POS_TH_LAND, EEW_POS_TH_SEA = 0.2, 0.4      # 緯度・経度の変化[度]（内陸 / 海域）
+EEW_DEP_TH_LAND, EEW_DEP_TH_SEA = 20.0, 40.0    # 深さの変化[km]（内陸 / 海域）
+EEW_MAG_UP, EEW_MAG_DOWN = 0.5, 1.0             # Mの増加 / 減少
+EEW_INT_UP, EEW_INT_DOWN = 0.5, 1.0             # 最大予測震度（計測震度）の増加 / 減少
 EEW_S_MIN_KM = 15.0      # S波振幅から規模を逆算するときに使う観測点の最小震央距離[km]
 EEW_DELAY = 2.0          # 観測点のデータ伝送(1秒)＋処理(1秒)の遅れ[秒]
 _TT_CACHE = {}
@@ -1581,31 +1590,25 @@ def _plum_predict(ob, thr=PLUM_TRIG):
     return pl
 
 
-# --- 報数ロジック（気象庁の警報発表事例の実測に基づく） -----------------------------
-#   実測（検知からの経過秒）: 最終報 M4〜5=約55s / M5.9=67s / M6.1(直下)=85s / M6.6=116〜144s /
-#   M6.7(直下)=131s / M7.3〜7.4(沖合)=237〜266s / M7.6=249s。
-#   報数: M4.2〜4.3=10〜11 / M5前後=7〜16 / M6.1=19 / M6.6〜6.7=16〜26 / M7.3〜7.4=63〜70。
-#   構造: 検知直後は更新のたびに1秒前後の連射(バースト)、その後は20秒刻みの定期更新のみ。
+# --- 報数ロジック（気象庁の発表・更新条件に基づく） -----------------------------
+#   続報は気象庁の予報の更新条件（震源・M・最大予測震度・震度4以上の区域・区域の予測震度・解析手法の変化、
+#   警報の発表・更新、定時報）を満たしたときだけ出す（以前の「集中して出す期間（バースト）」はやめた）。
+#   最終報は気象庁も条件を公表していないため、実測（検知からの経過秒）からの近似:
+#   M4〜5=約55s / M5.9=67s / M6.1(直下)=85s / M6.6=116〜144s / M6.7(直下)=131s / M7.3〜7.4(沖合)=237〜266s / M7.6=249s。
 _EEW_FINAL_M = [4.0, 5.0, 6.0, 6.6, 7.0, 7.3, 7.6, 8.0]
 _EEW_FINAL_S = [52.0, 55.0, 70.0, 115.0, 170.0, 235.0, 255.0, 270.0]      # 最終報の目安（最初の検知から）
-_EEW_BURST_M = [5.0, 6.0, 6.6, 7.0, 7.3]
-_EEW_BURST_S = [30.0, 30.0, 35.0, 60.0, 110.0]                            # バーストの長さ（大きい地震ほど長い）
-EEW_LATE_PERIOD = 20.0                                                    # バースト後の定期更新間隔[秒]
+# 定時報の間隔[秒]。気象庁は公表していないため、基準地震の実測報数（M6.7=約26報 / M7.3=約63報）に合わせた近似。
+# 規模が大きい地震ほど短い（推定Mで決める）。実測が増えたらここを見直す。
+_EEW_PERIOD_M = [5.0, 6.8, 7.4]
+_EEW_PERIOD_S = [20.0, 14.0, 5.0]
+
+
+def _eew_periodic(mag):
+    return float(np.interp(mag, _EEW_PERIOD_M, _EEW_PERIOD_S))
 
 
 def _eew_final_rel(mag):
     return float(np.interp(mag, _EEW_FINAL_M, _EEW_FINAL_S))
-
-
-def _eew_burst_len(mag):
-    return float(np.interp(mag, _EEW_BURST_M, _EEW_BURST_S))
-
-
-def _eew_period(mag, e):
-    """変化がなくても出す定期続報の間隔[秒]。e=最初の報の目安時刻からの経過"""
-    if e >= _eew_burst_len(mag):
-        return EEW_LATE_PERIOD
-    return 4.0 if mag < 5.5 else (3.0 if mag < 6.5 else 2.0)
 
 
 def eew_stream(mag, depth, lat0, lon0, tp, rt, t_end, plum_only=False, occ=None):
@@ -1649,7 +1652,8 @@ def eew_stream(mag, depth, lat0, lon0, tp, rt, t_end, plum_only=False, occ=None)
         tl = max(t_last_e if t_last_e is not None else 0.0, t_last_o if t_last_o is not None else 0.0)
         return min(t_end - 1.0, t_first + 330.0, max(t_first + fr, min(tl + 6.0, t_first + fr * 1.6)))
     T_stop = _stop_time(mag_cur, t_last_est, t_last_obs, po)
-    last_sig = None
+    ob_peak, fr_prev = np.full(N_ST, -9.0), -1                 # 観測点ごとのこれまでの最大震度（PLUM法の起点）と、そこまで取り込んだフレーム
+    last_a4, last_acls, last_meth = frozenset(), {}, None   # 前回発表時の震度4以上の区域・区域ごとの予測階級・解析手法
     max_a = int(ST_AREA.max())
     reports, last, lv_max = [], None, 0
     warned = {}      # 警報対象地域（発表済みは続報でも保持）
@@ -1669,7 +1673,7 @@ def eew_stream(mag, depth, lat0, lon0, tp, rt, t_end, plum_only=False, occ=None)
             clean = avail_all[~occ[frs, avail_all]]
             # 分離できた検知点が、震央に近い（P波が早く届いた）観測点を含んでいること。遠方の点だけでは震源が決まらない
             first_k = avail_all[:EEW_SEP_FIRST_K]
-            near_ok = int((~occ[np.minimum(np.floor(np.maximum(tp_n[first_k], 0.0)).astype(int), occ.shape[0] - 1), first_k]).sum()) >= EEW_SEP_FIRST_MIN
+            near_ok = True       # （以前は「最初に検知した点のうち4点以上がふさがれていない」ことを求めていたが、震央が先行地震と同じだと近傍点が常にふさがり、永久に切り替わらなかった）
             sep_ok = (near_ok and len(clean) >= EEW_SEP_MIN_ST and
                       float(_planar_km(ST_LAT[clean[0]], ST_LON[clean[0]], ST_LAT[clean], ST_LON[clean]).max()) >= EEW_SEP_APERTURE_KM)
             contam = len(clean) < len(avail_all)
@@ -1740,9 +1744,9 @@ def eew_stream(mag, depth, lat0, lon0, tp, rt, t_end, plum_only=False, occ=None)
             m01_p, _, _, _ = final_intensity(mag_e, dep_e, lat_e, lon_e, min_x=10.0, anomaly=False)
             if po:
                 m01_p = np.full(N_ST, -9.0)             # 震源・規模からの予測はしない（PLUM法の予測だけ）
-            # 深発地震と推定された場合（気象庁: 深さ150km以上と推定された時点から震度予測を発表しない）:
+            # 深発地震と推定された場合（気象庁: 深さ150kmより深いと推定された時点から震度予測を発表しない）:
             # 推定震源・規模からの予想震度は出さない。予想震度を出すのはPLUM法（観測された揺れの周辺30kmへの予測）のみ。
-            deep_est = bool(dep_e >= EEW_DEEP_KM)
+            deep_est = bool(dep_e > EEW_DEEP_KM)
             if deep_est:
                 m01_p = np.full(N_ST, -9.0)
             if (not po) and (not deep_est):
@@ -1754,7 +1758,12 @@ def eew_stream(mag, depth, lat0, lon0, tp, rt, t_end, plum_only=False, occ=None)
             plum_mask = np.zeros(N_ST, dtype=bool)
             # --- PLUM法（実際の気象庁EEWでも併用）---
             fr = min(int(math.floor(t_data)), rt.shape[0] - 1)
-            ob = np.nan_to_num(rt[fr].astype(np.float64), nan=-9.0, neginf=-9.0, posinf=-9.0)
+            # PLUM法は「各観測点でこれまでに観測した最大の震度」を使う（揺れが収まっても予測震度を下げない）。
+            # 現在のフレームだけを使うと、リアルタイム震度が減衰するにつれて予想最大震度が下がってしまう
+            seg = rt[fr_prev + 1:fr + 1] if fr > fr_prev else rt[fr:fr + 1]
+            ob_peak = np.maximum(ob_peak, np.nan_to_num(seg.astype(np.float64), nan=-9.0, neginf=-9.0, posinf=-9.0).max(axis=0))
+            fr_prev = max(fr_prev, fr)
+            ob = ob_peak
             _nw = ST_LAND & (ob >= 3.5) & np.isnan(first4)       # 観測で初めて震度4以上に達した観測点
             first4[_nw] = fr
             if np.isfinite(first4).any():
@@ -1776,6 +1785,8 @@ def eew_stream(mag, depth, lat0, lon0, tp, rt, t_end, plum_only=False, occ=None)
             amx_all = np.full(max_a + 1, -99.0)
             np.maximum.at(amx_all, ST_AREA[ST_LAND], m01_p[ST_LAND])
             pq_vals = np.where(ST_SEA, -9.0, amx_all[ST_AREA])    # 海域は予想震度の塗りつぶしの対象外
+            acls = {int(a): shindo_class(float(amx_all[a]))[0] for a in np.nonzero(amx_all >= 2.4)[0]}   # 区域ごとの予測階級（震度3以上のみ）
+            a4 = frozenset(a for a, c in acls.items() if c >= 4)                                          # 予測震度4以上の区域
             vmax_e = float(m01_p[ST_LAND].max())
             cls_e, lb_max = shindo_class(vmax_e)
             if po and vmax_e < 2.5:                    # まだ揺れを観測していない（P波の検知のみ）: 「最大震度3程度以上」
@@ -1787,8 +1798,8 @@ def eew_stream(mag, depth, lat0, lon0, tp, rt, t_end, plum_only=False, occ=None)
                 lv = 3
             elif cls_w >= 5:          # 推定最大震度5弱以上 → 警報
                 lv = 2
-            elif cls_e >= 3 or mag_e >= 3.5:   # 震度3以上またはM3.5以上 → 予報
-                lv = 1
+            elif cls_e >= EEW_FCST_CLS or mag_e >= EEW_FCST_MAG or bool((ob >= EEW_GAL100_I).any()):
+                lv = 1                # 100gal以上を観測 / 最大予測震度3以上 / M3.5以上 → 予報
             else:
                 lv = 0
             if n == 1 and not po:
@@ -1798,7 +1809,6 @@ def eew_stream(mag, depth, lat0, lon0, tp, rt, t_end, plum_only=False, occ=None)
             lv = max(lv, lv_max)                      # 警報・特別警報は途中で引き下げない
 
             areas = []
-            sig = None
             if lv >= 2:
                 amx = np.full(max_a + 1, -99.0)
                 np.maximum.at(amx, ST_AREA[ST_LAND], m01_w[ST_LAND])
@@ -1808,18 +1818,25 @@ def eew_stream(mag, depth, lat0, lon0, tp, rt, t_end, plum_only=False, occ=None)
                     ts_all = np.full(N_ST, np.inf)            # PLUM法には震源がないので主要動の到達予想時刻は出さない
                 ats = np.full(max_a + 1, np.inf)
                 np.minimum.at(ats, ST_AREA[ST_LAND], ts_all[ST_LAND])
+                cand_w = []          # 今回の予測で震度4以上になる区域
                 for a in np.argsort(-amx):
                     c, lb = shindo_class(float(amx[a]))
                     if c < 4:
                         break
                     pf, rg = AREA_GEO.get(int(a), ("その他", "その他"))
-                    areas.append({"name": AREA_NAMES.get(int(a), "区域%d" % int(a)),
+                    cand_w.append({"name": AREA_NAMES.get(int(a), "区域%d" % int(a)),
                                   "pref": pf, "region": rg,
                                   "label": lb, "cls": c, "i": int(a),
                                   "ts": round(float(ats[a]), 1) if np.isfinite(ats[a]) else None})
-                sig = hash(tuple(sorted((a_["i"], a_["cls"]) for a_ in areas)))   # 地域ごとの予測震度の組
-                for a_ in areas:                    # 発表済みの対象地域は取り消さない
-                    warned[a_["name"]] = a_
+                # 警報の対象区域: 初報は予測震度4以上の全区域。続報は、まだ警報を出していない区域で予測震度が
+                # 5弱以上になったときだけ、新たに震度4以上になった区域を追加する。発表済みの区域は取り消さない
+                if not warned:
+                    add_ok = True
+                else:
+                    add_ok = any(a_["name"] not in warned and a_["cls"] >= 5 for a_ in cand_w)
+                for a_ in cand_w:
+                    if a_["name"] in warned or add_ok:
+                        warned[a_["name"]] = a_
                 areas = sorted(warned.values(), key=lambda x: -x["cls"])
 
             if lv >= 1:
@@ -1827,27 +1844,24 @@ def eew_stream(mag, depth, lat0, lon0, tp, rt, t_end, plum_only=False, occ=None)
                 if last is None or switched:
                     changed = True                        # 切り替えの回は直ちに続報（震源・規模の推定が始まる）
                 else:
-                    # 発表基準: 規模が大きい/成長中、または震源の推定が不確か（検知点が少ない・
-                    # 走時残差が大きい）なほど細かく更新。確定的な推定では更新しない。
-                    unsure = (n < 8) or (cost_e > 0.05)
-                    dm_th = 0.1 if (mag_e >= 7.0 or capped) else (0.2 if mag_e >= 5.5 else 0.3)
-                    pos_th = 10.0 if unsure else 25.0
-                    dpos = float(_planar_km(lat_e, lon_e, last["lat"], last["lon"]))
-                    moved = (abs(mag_e - last["mag"]) >= dm_th or dpos >= pos_th
-                             or abs(dep_e - last["depth"]) >= 20.0
-                             or (cls_e != last["maxCls"] and abs(vmax_e - last["max"]) >= 0.3))
-                    area_added = len(areas) > len(last["areas"])   # 警報対象地域の追加は即続報
-                    e_ = T - T0
-                    in_burst = e_ < _eew_burst_len(mag_cur)
-                    per = _eew_period(mag_cur, e_)
-                    gap = T - last["t"]
-                    # バースト中: 推定の変化・地域ごとの予測震度の変化のたびに続報（1秒間隔まで）。
-                    # バースト後: 定期更新(20秒刻み)と警報地域の追加のみ。
-                    sig_changed = (sig is not None and sig != last_sig)
-                    changed = ((lv != last["lv"]) or area_added
-                               or (in_burst and (moved or sig_changed) and gap >= (1 if lv >= 2 else 2))
-                               or (not in_burst and moved and gap >= EEW_LATE_PERIOD)
-                               or (gap >= per))
+                    # 気象庁の予報の更新条件（いずれか1つ）。前回の発表との比較で判定する
+                    inland = float(_planar_km(lat_e, lon_e, ST_LAT[ST_LAND], ST_LON[ST_LAND]).min()) <= EEW_INLAND_KM
+                    pos_th = EEW_POS_TH_LAND if inland else EEW_POS_TH_SEA
+                    dep_th = EEW_DEP_TH_LAND if inland else EEW_DEP_TH_SEA
+                    dm = mag_e - last["mag"]
+                    di = vmax_e - last["max"]
+                    meth = 0 if po else (1 if n == 1 else (2 if n < 4 else 3))     # 解析手法: PLUM法のみ / 1点 / 2〜3点 / 4点以上（深さも推定）
+                    area_added = len(areas) > len(last["areas"])   # 警報対象区域の追加
+                    cls_moved = any(abs(acls.get(k, 2) - last_acls.get(k, 2)) >= 1 for k in set(acls) | set(last_acls))
+                    changed = ((lv != last["lv"]) or area_added                                              # 警報の発表・更新
+                               or max(abs(lat_e - last["lat"]), abs(lon_e - last["lon"])) >= pos_th - 1e-9     # 緯度・経度
+                               or abs(dep_e - last["depth"]) >= dep_th                                       # 深さ
+                               or dm >= EEW_MAG_UP - 1e-9 or dm <= -EEW_MAG_DOWN + 1e-9                      # M
+                               or di >= EEW_INT_UP - 1e-9 or di <= -EEW_INT_DOWN + 1e-9                      # 最大予測震度（計測震度）
+                               or bool(a4 - last_a4)                                                        # 新たに震度4以上になる区域
+                               or cls_moved                                                                 # いずれかの区域の予測震度が1階級以上変化
+                               or meth != last_meth                                                         # 震源・Mの解析手法の変化
+                               or (T - last["t"]) >= _eew_periodic(mag_cur))                                        # 定時報
                 if (changed and len(reports) < 120) or after_peak:
                     # 震源地名: 推定震源に最も近い観測点の区域名。25km超離れていれば「○○県沖」
                     de_ = np.where(ST_LAND, _planar_km(lat_e, lon_e, ST_LAT, ST_LON), 1e9)   # 地名は陸上観測点基準
@@ -1872,7 +1886,8 @@ def eew_stream(mag, depth, lat0, lon0, tp, rt, t_end, plum_only=False, occ=None)
                     reports.append(last)
                     yield ("report", last)
                     lv_max = lv
-                    last_sig = sig
+                    last_a4, last_acls = a4, acls
+                    last_meth = 0 if po else (1 if n == 1 else (2 if n < 4 else 3))
                     if after_peak:
                         break
         switched = False
@@ -3265,6 +3280,188 @@ def api_aftershocks():
     return _json_response({"aftershocks": aft, "info": info})
 
 
+class _EewHub:
+    """地震ごとのEEWの演算（ストリーム）をまとめて進め、連続して起きた地震のEEWを実際に近い形に束ねる。
+    気象庁は、直前の地震の揺れと混ざって震源を決められない（先行地震の発表が続いている最中に、近くで次の地震が起き、
+    最初の報がPLUM法のみになる）ときは、新しい発表にせず、先行地震の発表の続報として扱う。
+    ここでは「2発目の最初の報がPLUM法のみ」かつ「EEW_OVERLAP_KM以内の先行地震の発表が、その時刻にまだ続いている」ときに、
+    2発目を先行地震の発表に合流させる（地震の数とEEWの数が一致しなくなる）。
+    合流すると: 先行側の以後の報は取り消す（クライアントへ cut を送る）／報の番号は連番／警報の対象区域・階級は下げない。
+    震源が決まって通常の推定に戻っても、同じ発表の続報として出す。区別できる地震は、従来どおり別の発表にする。
+    合流先の候補は、このリクエストで演算している先行地震だけ（再生中に足した地震は、すでに再生済みの発表には合流しない）。"""
+
+    def __init__(self, quakes, dump):
+        self.quakes = quakes
+        self.dump = dump
+        self.gens = {}          # 演算中のストリーム
+        self.st = {}            # 地震ごとの状態
+        self.root_reps = {}     # 発表（根の地震）ごとに、クライアントが持っている報
+        self.tail = {}          # 発表ごとに、いま報を出している地震
+        self.pending = []       # 合流するか判定待ちの地震
+
+    def _s(self, i):
+        s = self.st.get(i)
+        if s is None:
+            s = self.st[i] = {"upto": -1e9, "reps": [], "ended": False, "done": False, "none": False,
+                              "mode": "new",      # new: 最初の報待ち / hold: 合流の判定待ち / own: 単独の発表 / merged: 他の発表へ合流
+                              "held": [], "root": None, "off": 0, "carry": ({}, 0, None)}
+        return s
+
+    def add(self, i, gen):
+        self._s(i)
+        self.gens[i] = gen
+
+    def none(self, i):
+        s = self._s(i)
+        s["none"] = s["done"] = True
+
+    def active(self):
+        return bool(self.gens or self.pending)
+
+    def _cands(self, j):
+        q = self.quakes[j]
+        out = []
+        for i, c in self.st.items():
+            p = self.quakes[i]
+            if i == j or c["none"]:
+                continue
+            if not (p["delay"] < q["delay"] or (p["delay"] == q["delay"] and i < j)):
+                continue
+            if float(hubeny_km(p["lat"], p["lon"], q["lat"], q["lon"])) > EEW_OVERLAP_KM:
+                continue
+            out.append(i)
+        out.sort(key=lambda i: (-self.quakes[i]["delay"], -i))      # 直前の地震を優先
+        return out
+
+    def _decide(self, j, out):
+        """合流先が決まれば True（合流または単独）、まだ決められなければ False"""
+        s = self.st[j]
+        T1 = s["reps"][0]["t"]
+        host = None
+        for i in self._cands(j):
+            c = self.st[i]
+            if c["mode"] == "hold":
+                return False                                 # 相手の判定を待つ
+            if not c["reps"]:
+                if c["done"]:
+                    continue
+                if c["upto"] < T1:
+                    return False                             # 相手がT1まで演算し終えるのを待つ
+                continue
+            if c["reps"][0]["t"] > T1:
+                continue                                      # 相手の発表はまだ始まっていない
+            if c["ended"] or c["done"]:
+                if c["reps"][-1]["t"] >= T1:
+                    host = i
+                    break
+                continue                                      # T1より前に最終報が出て終わっていた
+            if c["upto"] >= T1:
+                host = i                                      # T1の時点でまだ続いている
+                break
+            return False
+        if host is None:
+            s["mode"] = "own"
+        else:
+            hs = self.st[host]
+            r = hs["root"] if hs["mode"] == "merged" else host
+            keep = [x for x in self.root_reps.get(r, []) if x["t"] < T1]
+            self.root_reps[r] = keep
+            out.append(self.dump({"k": "cut", "q": r, "t": T1}))   # クライアントの報を T1 より前までにする
+            tl = self.tail.get(r, r)
+            g = self.gens.pop(tl, None)
+            if g is not None:
+                g.close()                                     # 取り消した側の演算は止める
+            self.st[tl]["done"] = True
+            self.tail[r] = j
+            last = keep[-1] if keep else None
+            s["mode"], s["root"], s["off"] = "merged", r, len(keep)
+            s["carry"] = (({a["name"]: a for a in last["areas"]}, last["lv"], (last["max"], last["maxLabel"], last["maxCls"])) if last else ({}, 0, None))
+            out.append(self.dump({"k": "none", "q": j, "v": None}))   # この地震自身のEEWの欄は出さない
+        held, s["held"] = s["held"], []
+        for ev in held:
+            self._forward(j, ev, out)
+        return True
+
+    def _forward(self, i, ev, out):
+        s = self.st[i]
+        kind, v = ev
+        if s["mode"] == "merged":
+            q = s["root"]
+            if kind == "report":
+                am, lv0, mx0 = s["carry"]
+                v = dict(v)
+                v["no"] = s["off"] + v["no"]
+                if v["plumOnly"] and mx0 is not None and v["max"] < mx0[0]:
+                    v["max"], v["maxLabel"], v["maxCls"] = mx0      # PLUM法のみの報は、直前までの予想最大震度を下回らない
+                if am or lv0:                                  # 警報の対象区域・階級は、合流後も取り消さない
+                    am = dict(am)
+                    for a in v["areas"]:
+                        am[a["name"]] = a
+                    v["areas"] = sorted(am.values(), key=lambda x: -x["cls"])
+                    v["wtxt"] = _eew_warn_text(v["areas"])
+                    v["lv"] = max(v["lv"], lv0)
+                s["carry"] = ({a["name"]: a for a in v["areas"]}, v["lv"], (v["max"], v["maxLabel"], v["maxCls"]))
+                self.root_reps.setdefault(q, []).append(v)
+            elif kind == "final":
+                v = s["off"] + v
+            elif kind == "none":
+                return
+        else:
+            q = i
+            if kind == "report":
+                self.root_reps.setdefault(i, []).append(v)
+        out.append(self.dump({"k": kind, "q": q, "v": v}))
+
+    def _handle(self, i, kind, v, out):
+        s = self._s(i)
+        d = self.quakes[i]["delay"]
+        if kind == "upto":
+            v = v + d
+            s["upto"] = v
+        elif kind == "report":
+            v = _shift_report(v, d)
+            s["reps"].append(v)
+            if v.get("final"):
+                s["ended"] = True
+        elif kind == "final":
+            s["ended"] = True
+        elif kind in ("done", "none"):
+            s["done"] = True
+            s["none"] = s["none"] or kind == "none"
+        if s["mode"] == "new" and kind == "report":
+            if v["plumOnly"] and self._cands(i):
+                s["mode"] = "hold"
+                self.pending.append(i)
+            else:
+                s["mode"] = "own"
+        if s["mode"] == "hold":
+            s["held"].append((kind, v))
+        else:
+            self._forward(i, (kind, v), out)
+
+    def pump(self):
+        """演算中のEEWを1ステップずつ進め、送るべき行（bytes）を返す"""
+        out = []
+        for i in list(self.gens):
+            try:
+                kind, v = next(self.gens[i])
+            except StopIteration:
+                self.gens.pop(i, None)
+                self._s(i)["done"] = True
+                continue
+            except Exception as e:
+                self.gens.pop(i, None)
+                self._s(i)["done"] = True
+                q = self.st[i]["root"] if self.st[i]["mode"] == "merged" else i
+                out.append(self.dump({"k": "error", "q": q, "v": str(e)}))
+                continue
+            self._handle(i, kind, v, out)
+        for j in list(self.pending):
+            if self._decide(j, out):
+                self.pending.remove(j)
+        return out
+
+
 def _simulate_stream(quakes, gz, monitor, have=0):
     """再生しながら計算する方式（ステートレス）。地震を1件ずつ Overlay に足し、足すたびに送る。
     base（最初の1件ぶんの震度フレーム）→ add（以降の地震の震度フレームだけ・集計値は間引いて同送）→ EEWの各報。
@@ -3278,27 +3475,7 @@ def _simulate_stream(quakes, gz, monitor, have=0):
             return (json.dumps(o, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
         ov = Overlay(1.0, monitor)
         n = len(quakes)
-        streams = {}
-
-        def pump():
-            out = []
-            for i in list(streams):                       # 演算中のEEWを1ステップずつ進める
-                try:
-                    kind, v = next(streams[i])
-                except StopIteration:
-                    del streams[i]
-                    continue
-                except Exception as e:
-                    del streams[i]
-                    out.append(dump({"k": "error", "q": i, "v": str(e)}))
-                    continue
-                d = quakes[i]["delay"]
-                if kind == "upto":
-                    v = v + d
-                elif kind == "report":
-                    v = _shift_report(v, d)
-                out.append(dump({"k": kind, "q": i, "v": v}))
-            return out
+        hub = _EewHub(quakes, dump)
 
         t_agg = 0.0
         for i, q in enumerate(quakes):
@@ -3321,15 +3498,16 @@ def _simulate_stream(quakes, gz, monitor, have=0):
             u = ov.units[i]
             if monitor and not (q.get("aft") and float(u["core"]["m01"][ST_LAND].max()) < AFT_EEW_MIN_M01):
                 c = u["core"]
-                streams[i] = eew_stream(q["mag"], q["depth"], q["lat"], q["lon"], c["tp"], c["rt"], c["t_end"],
-                                        occ=_eew_occ(quakes, [_eew_win_of(x) for x in ov.units],
-                                                     c["rt"].shape[0], i))
+                hub.add(i, eew_stream(q["mag"], q["depth"], q["lat"], q["lon"], c["tp"], c["rt"], c["t_end"],
+                                      occ=_eew_occ(quakes, [_eew_win_of(x) for x in ov.units],
+                                                   c["rt"].shape[0], i)))
             else:
+                hub.none(i)
                 yield dump({"k": "none", "q": i, "v": None})
-            for b in pump():                              # 次の地震を計算する合間に、EEWも少し進める
+            for b in hub.pump():                          # 次の地震を計算する合間に、EEWも少し進める
                 yield b
-        while streams:
-            for b in pump():
+        while hub.active():
+            for b in hub.pump():
                 yield b
 
     return Response(gen(), mimetype="application/x-ndjson",
@@ -3386,30 +3564,19 @@ def api_simulate():
         # 余震のうち陸上で震度3未満しか揺れないものは、EEWの対象にならないので演算しない（件数が多い余震の計算を軽くする）
         skip = [i for i, q in enumerate(quakes)
                 if q.get("aft") and float(ov.units[i]["core"]["m01"][ST_LAND].max()) < AFT_EEW_MIN_M01]
+        hub = _EewHub(quakes, dump)
         for i in skip:
+            hub.none(i)
             yield dump({"k": "none", "q": i, "v": None})
         # 各地震のEEWを交互に1ステップずつ進め、演算できた順に送る（時刻は全体の時間軸へずらす）
         wins = [_eew_shake_win(c_[0], c_[1]) for c_ in cores]
-        streams = {i: eew_stream(q["mag"], q["depth"], q["lat"], q["lon"], tp, rt, t_end,
-                                 occ=_eew_occ(quakes, wins, rt.shape[0], i))
-                   for i, (q, (tp, rt, t_end)) in enumerate(zip(quakes, cores)) if i not in skip}
-        while streams:
-            for i in list(streams):
-                try:
-                    kind, v = next(streams[i])
-                except StopIteration:
-                    del streams[i]
-                    continue
-                except Exception as e:
-                    del streams[i]
-                    yield dump({"k": "error", "q": i, "v": str(e)})
-                    continue
-                d = quakes[i]["delay"]
-                if kind == "upto":
-                    v = v + d
-                elif kind == "report":
-                    v = _shift_report(v, d)
-                yield dump({"k": kind, "q": i, "v": v})
+        for i, (q, (tp, rt, t_end)) in enumerate(zip(quakes, cores)):
+            if i not in skip:
+                hub.add(i, eew_stream(q["mag"], q["depth"], q["lat"], q["lon"], tp, rt, t_end,
+                                      occ=_eew_occ(quakes, wins, rt.shape[0], i)))
+        while hub.active():
+            for b in hub.pump():
+                yield b
 
     return Response(gen(), mimetype="application/x-ndjson",
                     headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
@@ -6625,6 +6792,9 @@ function simMsg(m){          // EEWの各報（upto/report/final/none/done/error
       if(k==='upto'){ qk.eewUpto=v; }
       else if(k==='report'){ qk.eew.reports.push(v); }
       else if(k==='final'){ const r=qk.eew.reports.find(x=>x.no===v); if(r) r.final=true; }
+      else if(k==='cut'){      // 後から起きた地震が、この発表の続報として合流する: その時刻以降の報を取り消し、発表を再び続行中にする
+        if(qk.eew){ qk.eew.reports=qk.eew.reports.filter(r=>r.t<m.t); const L=qk.eew.reports; if(L.length) L[L.length-1].final=false; }
+        qk.eewDone=false; qk.eewUpto=Math.min(qk.eewUpto||0,m.t); }
       else if(k==='none'){ qk.eew=null; qk.eewDone=true; fin(); }
       else if(k==='done'){ qk.eewDone=true; fin(); }
       else if(k==='error'){ qk.eewDone=true; sim.err=true; $('status').textContent='EEW演算エラー（地震'+(m.q+1)+'）: '+v; }
