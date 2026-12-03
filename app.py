@@ -4305,7 +4305,8 @@ INDEX_HTML = r"""<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Quakecast</title>
+<title>Quakecast｜地震の高精度再現・高精度EEWの開発</title>
+<meta name="description" content="Quakecast は、地震の高精度な再現と、高精度な緊急地震速報（EEW）の開発を目的としたシミュレーターです。">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
   :root{--bg:#10141c;--panel:#161c27ee;--line:#2b3547;--txt:#e6ebf5;--sub:#93a0b8;--acc:#3b9cff;}
@@ -4557,6 +4558,48 @@ INDEX_HTML = r"""<!doctype html>
   .ir .im{display:block}
   .ir .ia b{color:#cfd8ea;font-weight:700;margin-left:2px}
   .ir .ia .pf{display:inline-block;margin-right:10px}
+  /* 地震情報タブ: 右側は「地震の一覧（上）」と「選んだ対象の詳細（下）」に分ける */
+  #infoHead .sp{flex:1}
+  #infoBody{display:flex;flex-direction:column;padding:0;overflow:hidden}
+  #iTop{flex:none;display:flex;flex-direction:column;min-height:0;border-bottom:1px solid var(--line);background:#121826}
+  #iSum{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 14px;font-size:12px;color:var(--sub)}
+  #iSum b{color:var(--fg,#e6ebf5);font-size:14px}
+  #iSum .sp{flex:1}
+  #iSum select{width:auto;padding:3px 6px;font-size:12px}
+  #iList{flex:none;max-height:34vh;overflow:auto;border-top:1px solid #222b3b}
+  #iDetail{flex:1 1 auto;min-height:0;overflow:auto;padding:12px 14px 40px;display:flex;flex-direction:column;gap:12px}
+  .iqr{display:flex;align-items:center;gap:9px;padding:7px 14px;border-bottom:1px solid #222b3b;cursor:pointer;font-size:12.5px;user-select:none}
+  .iqr:hover{background:#1a2234}
+  .iqr.sel{background:#1d2a44;box-shadow:inset 3px 0 0 var(--acc)}
+  .iqr.new{animation:inew 1.6s ease-out}
+  .iqr.all{position:sticky;top:0;z-index:2;background:#162033;font-weight:700}
+  .iqr.all.sel{background:#1d2a44}
+  .iqr .qm{flex:1;min-width:0}
+  .iqr .q1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .iqr .q2{font-size:11px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .iqr .chip{flex:none;min-width:0;padding:2px 7px}
+  .no{display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:22px;height:22px;border-radius:11px;padding:0 4px;
+    font-size:12px;font-weight:800;color:#111;box-sizing:border-box}
+  .no.all{background:#8aa0c0;font-size:11px}
+  .isec{border-top:1px solid var(--line)}
+  .ish{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 14px;background:#161d2b;font-size:12px;font-weight:700;color:var(--sub)}
+  .ish .icnt{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+  .ish .cn{display:inline-flex;align-items:center;gap:3px;font-weight:700;color:#e6ebf5}
+  .ish .cn .chip{min-width:0;padding:1px 5px}
+  .isec .dist{padding:6px 14px 8px}
+  .isec .dist .ic{display:flex;gap:8px;align-items:flex-start;margin:4px 0;font-size:12.5px;line-height:1.6}
+  .isec .dist .ic .chip{flex:none;min-width:64px}
+  .isec .dist .ia{flex:1;min-width:0;color:#dfe6f3}
+  .isec .dist .ia i{font-style:normal;color:var(--sub);font-size:11px}
+  .isec .dist .an{display:inline-block;margin-right:2px}
+  .isec .dist sup.src{font-size:10px;font-weight:800;margin-left:1px}
+  #imCap{position:absolute;z-index:1000;left:56px;top:10px;right:10px;max-width:calc(100% - 66px);display:none;align-items:center;gap:8px;flex-wrap:wrap;
+    padding:6px 10px;background:var(--panel);border:1px solid var(--line);border-radius:8px;font-size:12.5px;pointer-events:none;width:fit-content}
+  #imCap b{font-size:13px}
+  #imCap .chip{min-width:0;padding:1px 6px}
+  #imCap .sub{color:var(--sub);font-size:11.5px}
+  .imdot{width:100%;height:100%;border-radius:50%;box-sizing:border-box;border:2px solid;opacity:.85;display:flex;align-items:center;justify-content:center;
+    font-size:9px;font-weight:800;color:#fff;background:#0b1220aa}
   .eewcard .eh{height:auto;min-height:24px}
   .eewcard .ett{white-space:normal;overflow:visible;line-height:1.3}
   /* iPad など中間幅: 左の設定パネル（幅310px）と下の再生バー・実行ボタン・HUDが重ならないよう、パネルの右側へ寄せる */
@@ -4586,6 +4629,7 @@ INDEX_HTML = r"""<!doctype html>
     #infoMain,#tsuMain{flex-direction:column}
     #infoMapCol,#tsuMapCol{flex:none;height:42%;border-right:none;border-bottom:1px solid var(--line)}
     #infoBody,#tsuBody{flex:1 1 auto}
+    #iList{max-height:24vh}
     #panel{width:calc(100% - 20px);max-height:62%;top:92px;display:none}
     #panel.open{display:block}
     #toggle{display:block}
@@ -4603,6 +4647,7 @@ INDEX_HTML = r"""<!doctype html>
 
 <div id="panel" class="open">
   <h1>Quakecast<button id="panelClose" class="pclose" type="button">✕ 閉じる</button></h1>
+  <div class="hint" style="margin-top:2px">目的: 地震の<b>高精度な再現</b>と、<b>高精度なEEW</b>の開発</div>
 
   <h2>① 地震（複数指定できます）</h2>
   <div id="qlist"></div>
@@ -4748,8 +4793,14 @@ INDEX_HTML = r"""<!doctype html>
     <label><input id="infoAuto" type="checkbox" checked>更新時に自動で切り替え（強震モニタ表示中）</label>
   </div>
   <div id="infoMain">
-    <div id="infoMapCol"><div id="imap"></div><div id="imLegend"></div></div>
-    <div id="infoBody"></div>
+    <div id="infoMapCol"><div id="imap"></div><div id="imCap"></div><div id="imLegend"></div></div>
+    <div id="infoBody">
+      <div id="iTop">
+        <div id="iSum"></div>
+        <div id="iList"></div>
+      </div>
+      <div id="iDetail"></div>
+    </div>
   </div>
 </div>
 
@@ -6004,6 +6055,8 @@ const INFO_KIND={miu:'震度に関する情報（未入電観測点の更新）'
 const TSU_TXT=['この地震による津波の心配はありません。','この地震により、日本の沿岸では若干の海面変動があるかもしれませんが、被害の心配はありません。','津波警報等（大津波警報・津波警報あるいは津波注意報）を発表中です。','この地震による津波の影響については、現在調査中です。'];
 let curTab='mon', autoTimer=null, autoRet=null, infoSig='', infoCnt=0, infoPrev=null, infoUnread=0, seekStamp=-1e9, lastInfo=0;
 let imap=null, imLayer=null, imFitted=false, imState=null, AREAC=null, NAME2ID=null;
+let isel='all', isort='new', ifilt=0, iSimRef=null, imRefit=false, infoVis=null, infoPrevUse=null;   // 選択中の対象（'all'=全体 / 地震の番号）・並べ替え・絞り込み
+const QC=gi=>QCOL[gi%QCOL.length];
 try{ if(localStorage.getItem('infoAuto')==='0') $('infoAuto').checked=false; }catch(_){}
 $('infoAuto').addEventListener('change',()=>{ try{ localStorage.setItem('infoAuto',$('infoAuto').checked?'1':'0'); }catch(_){} });
 function renderBadge(){ const b=$('tabBadge'); b.textContent=infoUnread; b.style.display=(infoUnread>0&&curTab!=='info')?'block':'none'; }
@@ -6049,53 +6102,89 @@ function ensureInfoMap(){
 }
 function chipHtml2(c){ return '<span class="chip" style="background:'+clsColor(c)+';color:'+((c===2||c===3)?'#111':'#fff')+'">'+CLASS_LABEL[c]+'</span>'; }
 window.addEventListener('resize',()=>{ if(imap&&curTab==='info') imap.invalidateSize(); });
-// 公開済みの情報から、地図と表に出す内容（区域ごとの震度・震源）をまとめる
+// 公開済みの情報から、地図と一覧に出す内容をまとめる
+//   all: 全体（各区域の、全地震を通した最大震度。どの地震が最大かも持つ） / per[gi]: 地震ごと（その地震が発表した区域ごとの震度）
 function infoState(vis){
-  const gs=sim.info.groups, areas=new Map(), epis=[];
+  const gs=sim.info.groups, all=new Map(), per=[], epis=[];
   gs.forEach((G,gi)=>{
-    const rel=G.releases.slice(0,vis[gi]); if(!rel.length) return;
+    const rel=G.releases.slice(0,vis[gi]); if(!rel.length){ per[gi]=null; return; }
     let ms=null, ar=null;
     for(let k=rel.length-1;k>=0;k--){
       if(!ms&&rel[k].mem) ms=rel[k].mem;
       if(!ar&&rel[k].areas) ar=rel[k];
       if(ms&&ar) break;
     }
-    (ms||[]).forEach(m=>epis.push({m:m,gi:gi}));
+    const areas=new Map();
     if(ar) ar.areas.forEach(a=>{
-      const o=areas.get(a[0]), n=a.length>3?a[3]:null;
-      if(!o||a[1]>o.c||(a[1]===o.c&&a[2]>o.v)) areas.set(a[0],{c:a[1],v:a[2],n:n,d:!!ar.dtl});
+      const o={c:a[1],v:a[2],n:a.length>3?a[3]:null,d:!!ar.dtl,gi:gi};
+      areas.set(a[0],o);
+      const p=all.get(a[0]); if(!p||o.c>p.c||(o.c===p.c&&o.v>p.v)) all.set(a[0],o);
     });
+    const last=rel[rel.length-1];
+    let mxc=last.mx&&last.mx[0]>0?last.mx[0]:0; areas.forEach(o=>{ if(o.c>mxc) mxc=o.c; });
+    const mm=ms?(ms.find(m=>m.gst)||ms.reduce((p,q)=>q.mag>p.mag?q:p)):null;
+    per[gi]={gi:gi,areas:areas,ms:ms,mm:mm,mxc:mxc,nrel:rel.length,t0:G.t0,nmem:G.members.length};
+    (ms||[]).forEach(m=>epis.push({m:m,gi:gi}));
   });
-  return {areas:areas,epis:epis};
+  let mxAll=0; per.forEach(x=>{ if(x&&x.mxc>mxAll) mxAll=x.mxc; });
+  return {all:all,per:per,epis:epis,mxAll:mxAll};
 }
-function tableHtml(st){
-  const rows=Array.from(st.areas.entries()).sort((a,b)=>b[1].c-a[1].c||b[1].v-a[1].v||(a[0]<b[0]?-1:1));
-  if(!rows.length) return '';
-  const hasV=rows.some(r=>r[1].d), hasN=false;   // 計測震度・観測点数は、発表（約2時間後）があるまで出さない
-  return '<div class="igc"><div class="igh"><span class="gt">各地の震度（区域別）</span><span class="gs">'+rows.length+'区域（最新の発表内容）</span></div>'
-    +'<div class="itw"><table class="itbl"><tr><th>震度</th><th>区域</th>'+(hasV?'<th class="num">計測震度</th>':'')+(hasN?'<th class="num">観測点数</th>':'')+'</tr>'
-    +rows.map(r=>'<tr><td>'+chipHtml(r[1].c)+'</td><td>'+escH(r[0])+'</td>'+(hasV?'<td class="num">'+fx1(r[1].v)+'</td>':'')
-      +(hasN?'<td class="num">'+(r[1].n!=null?r[1].n:'')+'</td>':'')+'</tr>').join('')
-    +'</table></div></div>';
+// 震度別に、区域名を並べる（震度の大きい順）。showSrc=true のときは、その震度を出した地震の番号を添える
+function distHtml(areas,showSrc){
+  if(!areas.size) return '<div class="inote" style="padding:10px 14px">震度の情報を待っています…</div>';
+  const by={}; areas.forEach((o,nm)=>{ (by[o.c]=by[o.c]||[]).push([nm,o]); });
+  const cls=Object.keys(by).map(Number).sort((p,q)=>q-p);
+  return '<div class="dist">'+cls.map(c=>'<div class="ic">'+chipHtml(c)+'<div class="ia">'
+    +by[c].sort((p,q)=>q[1].v-p[1].v||(p[0]<q[0]?-1:1)).map(r=>{
+      let t=escH(r[0]); if(r[1].d) t+=' <i>('+fx1(r[1].v)+')</i>';
+      if(showSrc&&r[1].gi!=null) t+='<sup class="src" style="color:'+QC(r[1].gi)+'">'+(r[1].gi+1)+'</sup>';
+      return '<span class="an">'+t+'</span>';
+    }).join('、')+'</div></div>').join('')+'</div>';
+}
+// 区域数の内訳（震度ごと）
+function cntHtml(areas){
+  const by={}; areas.forEach(o=>{ by[o.c]=(by[o.c]||0)+1; });
+  return '<span class="icnt">'+Object.keys(by).map(Number).sort((p,q)=>q-p).map(c=>'<span class="cn">'+chipHtml2(c)+'<span>'+by[c]+'</span></span>').join('')+'</span>';
 }
 function drawInfoMap(){
   if(!imap) return;
   imLayer.clearLayers();
-  const st=imState; if(!st||!areaCentroids()) return;
+  const cap=$('imCap'), st=imState;
+  if(!st||!areaCentroids()){ cap.style.display='none'; return; }
+  const single=isel!=='all'&&st.per[isel];
+  const areas=single?st.per[isel].areas:st.all;
   const pts=[];
-  Array.from(st.areas.entries()).sort((a,b)=>a[1].c-b[1].c).forEach(r=>{
+  Array.from(areas.entries()).sort((a,b)=>a[1].c-b[1].c||a[1].v-b[1].v).forEach(r=>{
     const nm=r[0], o=r[1], id=NAME2ID[nm], c=id!=null?AREAC[id]:null; if(!c) return;
     const ic=L.divIcon({className:'',html:'<div class="imk" style="background:'+clsColor(o.c)+';color:'+((o.c===2||o.c===3)?'#111':'#fff')+'">'+CLASS_LABEL[o.c]+'</div>',iconSize:[24,24],iconAnchor:[12,12]});
-    L.marker(c,{icon:ic,keyboard:false,zIndexOffset:o.c*10}).bindTooltip(escH(nm)+'　震度'+CLASS_LABEL[o.c]+'').addTo(imLayer);
+    L.marker(c,{icon:ic,keyboard:false,zIndexOffset:o.c*10}).bindTooltip(escH(nm)+'　震度'+CLASS_LABEL[o.c]+(single||st.per.filter(x=>x).length<2?'':'（地震'+(o.gi+1)+'）')).addTo(imLayer);
     pts.push(c);
   });
+  const multi=sim.info.groups.length>1;
   st.epis.forEach(e=>{
-    const m=e.m;
-    L.marker([m.lat,m.lon],{icon:epiIcon(e.gi),keyboard:false,zIndexOffset:1000})
-      .bindTooltip(escH(m.epi)+'　'+magTxt(m)+'　深さ'+(m.depth<1?'ごく浅い':'約'+m.depth+'km')).addTo(imLayer);
-    pts.push([m.lat,m.lon]);
+    const m=e.m, on=!single||e.gi===isel, tip=(multi?'地震'+(e.gi+1)+'　':'')+escH(m.epi)+'　'+magTxt(m)+'　深さ'+(m.depth<1?'ごく浅い':'約'+m.depth+'km');
+    let mk;
+    if(on) mk=L.marker([m.lat,m.lon],{icon:epiIcon(e.gi+1,e.gi),keyboard:false,zIndexOffset:1000});
+    else mk=L.marker([m.lat,m.lon],{icon:L.divIcon({className:'',html:'<div class="imdot" style="border-color:'+QC(e.gi)+'">'+(e.gi+1)+'</div>',iconSize:[16,16],iconAnchor:[8,8]}),keyboard:false,zIndexOffset:500});
+    mk.bindTooltip(tip).addTo(imLayer);
+    if(multi) mk.on('click',()=>selectInfo(e.gi));        // 震源の印を押すと、その地震の震度分布に切り替える
+    if(on) pts.push([m.lat,m.lon]);
   });
-  if(!imFitted&&pts.length){ imFitted=true; imap.fitBounds(L.latLngBounds(pts).pad(0.25),{maxZoom:8,animate:false}); }
+  // 地図の見出し
+  if(single){
+    const x=st.per[isel];
+    cap.innerHTML='<span class="no" style="background:'+QC(isel)+'">'+(isel+1)+'</span><b>この地震の震度分布</b>'+(x.mxc?chipHtml(x.mxc):'')
+      +'<span class="sub">'+(x.mm?escH(x.mm.epi)+'　'+magTxt(x.mm):'')+'</span>';
+  } else if(multi){
+    cap.innerHTML='<span class="no all">全体</span><b>全地震の最大震度分布</b>'+(st.mxAll?chipHtml(st.mxAll):'')+'<span class="sub">'+st.per.filter(x=>x).length+'件の地震</span>';
+  } else cap.innerHTML='<b>震度分布</b>'+(st.mxAll?chipHtml(st.mxAll):'');
+  cap.style.display='flex';
+  if((!imFitted||imRefit)&&pts.length){ imFitted=true; imRefit=false; imap.fitBounds(L.latLngBounds(pts).pad(0.25),{maxZoom:8,animate:false}); }
+}
+function selectInfo(k){
+  if(isel===k) return;
+  isel=k; imRefit=true;
+  if(sim&&sim.info&&infoVis){ renderInfoBody(null); drawInfoMap(); }
 }
 $('tabMon').onclick=()=>showTab('mon',false);
 $('tabInfo').onclick=()=>showTab('info',false);
@@ -6282,17 +6371,59 @@ function relHtml(r,isNew,t0){
   return '<div class="ir'+(isNew?' new':'')+'"><div class="rh"><b>'+INFO_KIND[r.k]+'</b>'+(r.upd?'<span class="ru">更新</span>':'')
     +'<span class="rt">'+jfull(r.t)+' 気象庁発表</span></div>'+b+'</div>';
 }
-function groupHtml(gi,n,prevN){
-  const G=sim.info.groups[gi], rel=G.releases.slice(0,n), last=rel[rel.length-1];
-  let ms=null; for(let k=rel.length-1;k>=0;k--) if(rel[k].mem){ ms=rel[k].mem; break; }
-  let sub='震源の情報を待っています…';
-  if(ms){ const mm=ms.find(m=>m.gst)||ms.reduce((p,q)=>q.mag>p.mag?q:p); sub=escH(mm.epi)+'　'+magTxt(mm)+(ms.length>1?'　ほか'+(ms.length-1)+'件':''); }
-  const many=sim.info.groups.length>1;
-  let h='<div class="igc"><div class="igh"><span class="gt">地震</span><span class="gs">発生 '+clk(G.t0)+'頃　'+sub
-    +(G.members.length>1?'<br><span class="gm">近接して発生した'+G.members.length+'つの地震を、一つの地震としてまとめて発表しています</span>':'')+'</span>'
-    +(last.mx&&last.mx[0]>0?chipHtml(last.mx[0]):'')+'</div>';
-  for(let k=rel.length-1;k>=0;k--) h+=relHtml(rel[k],prevN!=null&&k>=prevN,G.t0);
-  return h+'</div>';
+function grpSub(x){ return x.mm?escH(x.mm.epi)+'　'+magTxt(x.mm)+(x.ms.length>1?'　ほか'+(x.ms.length-1)+'件':''):'震源の情報を待っています…'; }
+function grpGroupNote(G){ return G.members.length>1?'<span class="gm">近接して発生した'+G.members.length+'つの地震を、一つの地震としてまとめて発表しています</span>':''; }
+// 右側の描画: 上=地震の一覧（複数あるときだけ）、下=選んだ対象（全体 / 1つの地震）の詳細
+function renderInfoBody(prev){
+  const gs=sim.info.groups, vis=infoVis, st=imState, det=$('iDetail'), lst=$('iList');
+  const sc=[lst.scrollTop,det.scrollTop];
+  const vg=gs.map((g,i)=>i).filter(i=>vis[i]>0);
+  if(!vg.length){ $('iTop').style.display='none'; det.innerHTML='<div class="iempty">まだ情報は発表されていません。</div>'; return; }
+  const multi=gs.length>1;
+  if(!multi) isel=vg[0];
+  else if(isel!=='all'&&!(st.per[isel])) isel='all';
+  // ---- 一覧 ----
+  if(multi){
+    $('iTop').style.display='flex';
+    const rows=vg.filter(i=>st.per[i].mxc>=ifilt||i===isel);
+    rows.sort(isort==='mx'?((a,b)=>st.per[b].mxc-st.per[a].mxc||gs[b].t0-gs[a].t0):((a,b)=>gs[b].t0-gs[a].t0));
+    $('iSum').innerHTML='<span>発表済みの地震</span><b>'+vg.length+'</b><span>件</span>'
+      +'<span class="sp"></span>'
+      +'<select id="iSort" title="並べ替え"><option value="new"'+(isort==='new'?' selected':'')+'>新しい順</option><option value="mx"'+(isort==='mx'?' selected':'')+'>最大震度の大きい順</option></select>'
+      +'<select id="iFilt" title="絞り込み">'+[[0,'すべて'],[2,'震度2以上'],[3,'震度3以上'],[4,'震度4以上'],[5,'震度5弱以上']].map(o=>'<option value="'+o[0]+'"'+(ifilt===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select>';
+    $('iSort').onchange=e=>{ isort=e.target.value; renderInfoBody(null); };
+    $('iFilt').onchange=e=>{ ifilt=parseInt(e.target.value); renderInfoBody(null); };
+    let h='<div class="iqr all'+(isel==='all'?' sel':'')+'" data-k="all"><span class="no all">全体</span><div class="qm"><div class="q1">全地震の最大震度</div>'
+      +'<div class="q2">'+st.all.size+'区域で震度1以上</div></div>'+(st.mxAll?chipHtml(st.mxAll):'')+'</div>';
+    h+=rows.map(i=>{
+      const x=st.per[i], G=gs[i], isNew=prev&&vis[i]>(prev[i]||0);
+      return '<div class="iqr'+(i===isel?' sel':'')+(isNew?' new':'')+'" data-k="'+i+'"><span class="no" style="background:'+QC(i)+'">'+(i+1)+'</span><div class="qm">'
+        +'<div class="q1">'+clk(G.t0).slice(0,5)+'頃　<b>'+(x.mm?escH(x.mm.epi):'震源を調査中')+'</b>'+(x.mm?'　'+magTxt(x.mm):'')+'</div>'
+        +'<div class="q2">'+(x.mm?(x.mm.depth<1?'ごく浅い':'深さ約'+x.mm.depth+'km')+'　':'')+x.areas.size+'区域　発表'+x.nrel+'回'+(x.nmem>1?'　'+x.nmem+'件まとめ':'')+'</div></div>'
+        +(x.mxc?chipHtml(x.mxc):'')+'</div>';
+    }).join('');
+    if(!rows.length) h+='<div class="iempty" style="margin:14px">条件に合う地震はありません。</div>';
+    lst.innerHTML=h;
+    lst.onclick=e=>{ const r=e.target.closest('.iqr'); if(!r) return; const k=r.dataset.k; selectInfo(k==='all'?'all':parseInt(k)); };
+  } else $('iTop').style.display='none';
+  // ---- 詳細 ----
+  let d='';
+  if(isel==='all'){
+    d='<div class="igc"><div class="igh"><span class="no all">全体</span><span class="gt">全地震の最大震度</span>'
+      +'<span class="gs">'+vg.length+'件の地震について、区域ごとの最大震度を重ねて表示しています（上付きの数字は、その震度を出した地震の番号）。地図も同じ内容です。</span>'
+      +(st.mxAll?chipHtml(st.mxAll):'')+'</div>'
+      +'<div class="isec"><div class="ish">各地の震度（区域別・'+st.all.size+'区域）'+cntHtml(st.all)+'</div>'+distHtml(st.all,true)+'</div></div>';
+  } else {
+    const x=st.per[isel], G=gs[isel], rel=G.releases.slice(0,vis[isel]);
+    d='<div class="igc"><div class="igh">'+(multi?'<span class="no" style="background:'+QC(isel)+'">'+(isel+1)+'</span>':'')+'<span class="gt">'+(multi?'この地震':'地震')+'</span>'
+      +'<span class="gs">発生 '+clk(G.t0)+'頃　'+grpSub(x)+(G.members.length>1?'<br>'+grpGroupNote(G):'')+'</span>'+(x.mxc?chipHtml(x.mxc):'')+'</div>'
+      +'<div class="isec"><div class="ish">各地の震度（区域別・'+x.areas.size+'区域）'+cntHtml(x.areas)+'</div>'+distHtml(x.areas,false)+'</div>'
+      +'<div class="isec"><div class="ish">発表の履歴（'+rel.length+'件・新しい順）</div>'
+      +rel.map((r,k)=>[r,k]).reverse().map(rk=>relHtml(rk[0],prev!=null&&rk[1]>=(prev[isel]||0),G.t0)).join('')+'</div></div>';
+  }
+  det.innerHTML=d;
+  lst.scrollTop=sc[0]; if(det.dataset.k===String(isel)) det.scrollTop=sc[1]; else det.scrollTop=0;
+  det.dataset.k=String(isel);
 }
 function updateInfo(ts){
   if(curTab==='info'){
@@ -6300,11 +6431,15 @@ function updateInfo(ts){
     $('iTime').textContent=sim?clk(tcur)+'（経過 '+fmtT(tcur)+'）':'—';
   }
   if((ts||0)-lastInfo<150) return; lastInfo=ts||0;
-  const box=$('infoBody');
   if(!sim||!sim.info){
-    if(infoSig!=='empty'){ box.innerHTML='<div class="iempty">強震モニタ画面でシミュレーションを実行すると、ここに震度速報・地震情報が発表されます。<br>（実行ボタンはこの画面の上にもあります）</div>'; infoSig='empty'; imState=null; drawInfoMap(); }
+    if(infoSig!=='empty'){
+      $('iTop').style.display='none'; infoVis=null; iSimRef=null;
+      $('iDetail').innerHTML='<div class="iempty">強震モニタ画面でシミュレーションを実行すると、ここに震度速報・地震情報が発表されます。<br>（実行ボタンはこの画面の上にもあります）</div>';
+      infoSig='empty'; imState=null; drawInfoMap();
+    }
     return;
   }
+  if(iSimRef!==sim){ iSimRef=sim; isel='all'; infoSig=''; infoPrev=null; imRefit=true; }   // 新しいシミュレーション: 選択を「全体」に戻す
   const gs=sim.info.groups;
   const vis=gs.map(g=>{ let n=0; for(const r of g.releases){ if(r.t>tcur) break; n++; } return n; });
   const total=vis.reduce((a,b)=>a+b,0), grew=total>infoCnt;
@@ -6317,10 +6452,9 @@ function updateInfo(ts){
   if(sig===infoSig) return;
   infoSig=sig;
   const prev=(grew&&infoPrev&&infoPrev.length===vis.length)?infoPrev:null;
-  const order=gs.map((g,i)=>i).filter(i=>vis[i]>0).sort((a,b)=>gs[b].t0-gs[a].t0);   // 新しい地震を上に
+  infoVis=vis;
   imState=infoState(vis);
-  box.innerHTML='<div class="wrap">'+tableHtml(imState)+(order.length?order.map(i=>groupHtml(i,vis[i],prev?prev[i]:null)).join('')
-    :'<div class="iempty">まだ情報は発表されていません。</div>')+'</div>';
+  renderInfoBody(prev);
   infoPrev=vis.slice();
   drawInfoMap();
 }
