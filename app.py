@@ -1161,6 +1161,13 @@ def final_intensity(mag, depth, lat0, lon0, min_x=0.0, anomaly=True):
     return m01, dist, depth_p, src
 
 
+# P波の震度（K-NET実測3地震の比較で調整）: S波到達直前のP波震度 = 最終震度 − (P_GAP_FAR + (P_GAP_NEAR−P_GAP_FAR)·exp(−震央距離/P_GAP_DIST))
+P_GAP_NEAR = 1.8        # 震央距離0km付近でのP波と最終震度の差（実測: 近距離で約1.6〜1.9）
+P_GAP_FAR = 0.9         # 遠方での差（実測: 130km以上で約0.8〜1.2）
+P_GAP_DIST = 60.0       # 差が近距離値から遠方値へ移る距離スケール[km]
+P_S_JUMP = 0.7          # S波到達時にP波の最大震度より何階級強く立ち上がるか（上限は最終震度）。K-NET実測では約0〜0.5、
+                        # 大きくするほどEEWのS波検出（フレーム差>0.8）がしやすい。0.7は実測への合いやすさと検出率の折衷
+P_ONSET_DROP = 1.5      # P波到達時の震度は、S波直前のP波震度より何階級低く始まるか
 DECAY_SCALE = 2.5        # リアルタイム震度の減衰の速さの倍率（旧式=1.0。大きいほど早く収まる）
 
 
@@ -1184,11 +1191,15 @@ def realtime_frames(m01, kyori, dep_p, tf, p_curve, s_curve, tatsu, mag=None):
     dterm = min(max(dep_p - 10.0, 0.0), 30.0)
     k2 = np.maximum(np.minimum(kyori, 300.0), 0.5)
 
-    base = m01 - (3.5 + kyori / 150.0) - dterm / 52.0
-    kp = (-0.006 + dterm / 2000.0) - bai_dep / 300.0
+    # P波の揺れ: 到達時に P_ONSET_DROP だけ低く始まり、S波到達直前に p_peak まで直線的に強まる
+    p_peak = np.minimum(m01 - (P_GAP_FAR + (P_GAP_NEAR - P_GAP_FAR) * np.exp(-kyori / P_GAP_DIST)), 4.4)
+    base = p_peak - P_ONSET_DROP
+    dz_s = np.maximum(np.interp(np.where(np.isfinite(tatsu), tatsu, tf[-1]), tf, p_curve) - kyori, 1e-3)  # S波到達時にP波面が観測点を越えている距離
     cap_s = m01 - (1.5 + kyori / 150.0) - dterm / 52.0
-    cap_s44 = np.minimum(cap_s, 4.4)
-    s0 = np.minimum(m01 - (1.5 + k2 / 150.0) - dterm / 52.0, 4.6)
+    # S波の立ち上がり: 従来式（最終震度−(1.5+距離/150)）と「P波の最大震度+P_S_JUMP」の強い方。S波到達でP波より必ず強まる
+    p_gap = P_GAP_FAR + (P_GAP_NEAR - P_GAP_FAR) * np.exp(-kyori / P_GAP_DIST)
+    s_off = np.minimum(1.5 + k2 / 150.0 + dterm / 52.0, np.maximum(p_gap - P_S_JUMP, 0.0))   # 最終震度からの差
+    s0 = np.minimum(m01 - s_off, 4.6)
     # --- S波到達後の立ち上がり・減衰（時間ベース） ---
     # 旧式は「S波面からの距離」に比例して震度が増えるため、距離が遠いほど立ち上がりが極端に遅く
     # （震央距離150kmで最大震度まで約1分）、減衰も毎秒0.017（1段階/約1分）でS波到達の60秒後から始まり、
@@ -1209,8 +1220,8 @@ def realtime_frames(m01, kyori, dep_p, tf, p_curve, s_curve, tatsu, mag=None):
             b = min(a + chunk, len(tf))
             zp = kyori[None, :] - p_curve[a:b, None]      # P波の残り距離（正=未到達）
             zs = kyori[None, :] - s_curve[a:b, None]      # S波の残り距離（正=未到達）
-            v = base[None, :] + zp * kp[None, :] * 2.0
-            v_before = np.where(v > cap_s[None, :], cap_s44[None, :], v)
+            frac = np.clip(-zp / dz_s[None, :], 0.0, 1.0)     # P波到達(0)→S波到達(1)の進み具合
+            v_before = base[None, :] + frac * (p_peak - base)[None, :]
             ts_ = np.maximum(tf[a:b, None] - tatsu[None, :], 0.0)    # S波到達からの経過時間（未到達はinf→-inf側で0）
             v_after = s0[None, :] + ts_ * ks_t[None, :]
             v = np.where(zs > 0, v_before, v_after)
@@ -1442,21 +1453,21 @@ def _estimate_mag(avail, tp_n, lat_e, lon_e, dep_e, t0_e, t_data, rt, tau, rng, 
         fthr = -3.3 + (1.0 + bai * 3.0) / 4.0             # 検出下限（これ以下は規模の上限しか分からない）
         cen = obs <= fthr + 0.3
         obs = np.maximum(obs, fthr + 0.3)
-        bai_dep = (ST_DEP[idx] + 1200.0) / 600.0
-        kp = (-0.006 + dterm / 2000.0) - bai_dep / 300.0
         pr = np.interp(ff - t0_e, TG, pc)                  # 推定震源から見たP波の到達距離
         zp = d - pr
-        # 振幅が上限（cap）に達した区間。順方向は v = base + zp*kp*2（zp<0, kp<0 で増加）が
-        # cap_s = base + 2.0 を超えたら cap_s に張り付く。よって条件は「増加分 zp*kp*2 >= 2.0」。
-        # （以前は符号が逆で、P波通過後の経過距離が大きい点＝深発・遠地ほど上限張り付きを
-        #   見逃し、増加分を過大に引いて規模を極端に小さく見積もっていた）
-        capd = (zp * kp * 2.0) >= 2.0
-        m01_i = np.where(capd, obs + 1.5 + d / 150.0 + dterm / 52.0,
-                         obs - zp * kp * 2.0 + 3.5 + d / 150.0 + dterm / 52.0)
+        # 順方向（realtime_frames）: P波到達時に p_peak−P_ONSET_DROP で始まり、S波到達時に p_peak（上限4.4）まで直線的に強まる。
+        # 逆算: 観測震度 obs から p_peak を戻し、最終震度 m01 = p_peak + P波の差(距離依存) とする。
+        pr_s = np.interp(ts_e[sel] - t0_e, TG, pc)         # S波到達時刻でのP波到達距離
+        dz_s = np.maximum(pr_s - d, 1e-3)
+        frac = np.clip(-zp / dz_s, 0.0, 1.0)
+        p_peak_e = obs + P_ONSET_DROP * (1.0 - frac)
+        capd = p_peak_e >= 4.35                            # 上限4.4に張り付き（規模の下限しか分からない）
+        p_gap_e = P_GAP_FAR + (P_GAP_NEAR - P_GAP_FAR) * np.exp(-d / P_GAP_DIST)
+        m01_i = np.where(capd, 4.4, p_peak_e) + p_gap_e
         x = np.sqrt(d * d + dep_p * dep_p)
         mws = _mw_finite(m01_i, d, dep_p, ST_ARV[idx], ST_DEP[idx], trench)
         # 上限が min(cap_s, 4.4) なので、4.4に張り付いた点は規模の「下限」しか分からない
-        lbm = capd & ~cen & (obs >= 4.35)
+        lbm = capd & ~cen
         exact = ~cen & ~lbm
         if exact.any():
             mw_p = float(np.median(mws[exact]))
@@ -1469,7 +1480,7 @@ def _estimate_mag(avail, tp_n, lat_e, lon_e, dep_e, t0_e, t_data, rt, tau, rng, 
             mw_p = (ub - 0.4) if mw_p is None else min(mw_p, ub)
 
     # --- S波（主要動）の振幅も使う: S波が観測された点の立ち上がりフレームから逆算 ---
-    # リアルタイム震度のS波側の式: v = s0 + zs*ks,  s0 = min(m01-(1.5+k2/150)-dterm/52, 4.6)
+    # リアルタイム震度のS波側の式: v = s0 + zs*ks,  s0 = min(m01 - s_off, 4.6)（s_off は realtime_frames 参照）
     # 立ち上がり直後は zs≈0 なので v≈s0。s0が上限4.6に張り付いていれば規模の下限しか分からない。
     mw_s = mw_lb = mw_ub = None
     # 震源直近（約15km未満）の観測点は、S波の立ち上がりフレームの時点で振幅がすでに最終震度付近まで
@@ -1485,7 +1496,10 @@ def _estimate_mag(avail, tp_n, lat_e, lon_e, dep_e, t0_e, t_data, rt, tau, rng, 
         low = obs <= fthr + 0.3                            # 検出下限以下（上限のみ）
         hi = obs >= 4.5                                    # s0が上限に張り付き（下限のみ）
         k2 = np.clip(d, 0.5, 300.0)
-        m01_s = np.maximum(obs, fthr + 0.3) + 1.5 + k2 / 150.0 + dterm / 52.0
+        # 順方向の s0 = min(m01 − s_off, 4.6),  s_off = min(1.5+k2/150+dterm/52, max(P波の差−P_S_JUMP, 0))
+        p_gap_s = P_GAP_FAR + (P_GAP_NEAR - P_GAP_FAR) * np.exp(-d / P_GAP_DIST)
+        s_off = np.minimum(1.5 + k2 / 150.0 + dterm / 52.0, np.maximum(p_gap_s - P_S_JUMP, 0.0))
+        m01_s = np.maximum(obs, fthr + 0.3) + s_off
         x = np.sqrt(d * d + dep_p * dep_p)
         mws_s = _mw_finite(m01_s, d, dep_p, ST_ARV[idx], ST_DEP[idx], trench)
         mid = ~low & ~hi
@@ -1619,17 +1633,22 @@ def eew_stream(mag, depth, lat0, lon0, tp, rt, t_end, plum_only=False, occ=None)
     t_first = float(tp_n[order[0]])
     T = float(tp_n[order[0]]) + EEW_DELAY          # 最初の1点検知から開始（切り上げなし）
     T0 = T
-    # 実際に最大の揺れが観測される時刻。最終報はこれより後に発表する
-    rl = rt[:, ST_LAND]                                # 陸上観測点のみで最大震度・終了時刻を決める
-    peak = float(rl.max())
-    t_peak = int(np.argmax(rl.max(axis=1) >= peak - 0.05))
-    # 発表の終了目安: 震度4以上の揺れが最後の地域に達する時刻まで（直下型で最大震度が
-    # 早く出ても、遠方の地域に向けて続報を出し続ける）
-    m4 = rl >= 3.5
-    has4 = m4.any(axis=0)
-    t_last = float(np.argmax(m4[:, has4], axis=0).max()) if has4.any() else float(t_peak)
-    T_stop = min(t_end - 1.0, t_first + 330.0, max(t_first + _eew_final_rel(mag), min(t_last + 6.0, t_first + _eew_final_rel(mag) * 1.6)))
-    burst_len = _eew_burst_len(mag)
+    # 発表の終了時刻・続報の間隔は、実際の気象庁と同じく「その時点までの観測と推定」だけから決める。
+    # （以前は設定した本当のM、およびこれから起きる揺れ（最大震度の時刻・震度4の最終到達時刻）を使っていた）
+    #   mag_cur   : 現在の推定M（最初は仮に5.0）。推定が育つにつれて終了時刻・続報間隔が変わる
+    #   t_last_est: 推定震源から予想した「震度4以上になる最後の観測点へのS波到達時刻」
+    #   t_last_obs: 実際に観測された「震度4以上に達した最後の観測点」の到達時刻（その時点までの観測のみ）
+    mag_cur = 5.0
+    t_last_est = None
+    t_last_obs = None
+    first4 = np.full(N_ST, np.nan)
+    def _stop_time(m_est, t_last_e, t_last_o, plum_only_now):
+        fr = _eew_final_rel(m_est)
+        if plum_only_now:       # 震源・規模が未確定（PLUM法のみ）: 観測された震度4以上の広がりが止まって30秒後まで発表を続ける
+            return min(t_end - 1.0, t_first + 330.0, max(t_first + fr, (t_last_o if t_last_o is not None else 0.0) + 30.0))
+        tl = max(t_last_e if t_last_e is not None else 0.0, t_last_o if t_last_o is not None else 0.0)
+        return min(t_end - 1.0, t_first + 330.0, max(t_first + fr, min(tl + 6.0, t_first + fr * 1.6)))
+    T_stop = _stop_time(mag_cur, t_last_est, t_last_obs, po)
     last_sig = None
     max_a = int(ST_AREA.max())
     reports, last, lv_max = [], None, 0
@@ -1714,6 +1733,8 @@ def eew_stream(mag, depth, lat0, lon0, tp, rt, t_end, plum_only=False, occ=None)
                     else:
                         mag_s += 0.4 * (mag_e - mag_s)
                     mag_e = mag_s
+                if mag_known:
+                    mag_cur = mag_e                      # 終了時刻・続報間隔は推定Mで決める
 
             # 推定震源が観測点直下でも式が発散しないよう、震源距離に下限(10km)を設ける
             m01_p, _, _, _ = final_intensity(mag_e, dep_e, lat_e, lon_e, min_x=10.0, anomaly=False)
@@ -1724,10 +1745,20 @@ def eew_stream(mag, depth, lat0, lon0, tp, rt, t_end, plum_only=False, occ=None)
             deep_est = bool(dep_e >= EEW_DEEP_KM)
             if deep_est:
                 m01_p = np.full(N_ST, -9.0)
+            if (not po) and (not deep_est):
+                # 推定震源から予想した「震度4以上になる陸上観測点」へのS波到達時刻の最大 → 発表を続ける目安
+                _ts_t = t0_e + np.interp(hubeny_km(lat_e, lon_e, ST_LAT, ST_LON), _tt(dep_e)[1], TG, right=600.0)
+                _m4 = ST_LAND & (m01_p >= 3.5)
+                if _m4.any():
+                    t_last_est = float(_ts_t[_m4].max())
             plum_mask = np.zeros(N_ST, dtype=bool)
             # --- PLUM法（実際の気象庁EEWでも併用）---
             fr = min(int(math.floor(t_data)), rt.shape[0] - 1)
             ob = np.nan_to_num(rt[fr].astype(np.float64), nan=-9.0, neginf=-9.0, posinf=-9.0)
+            _nw = ST_LAND & (ob >= 3.5) & np.isnan(first4)       # 観測で初めて震度4以上に達した観測点
+            first4[_nw] = fr
+            if np.isfinite(first4).any():
+                t_last_obs = float(np.nanmax(first4))
             pl = _plum_predict(ob)                              # 観測震度3以上の点を起点に周囲30kmへ（地盤増幅を補正）
             plum_used = False
             if pl is not None:
@@ -1807,8 +1838,8 @@ def eew_stream(mag, depth, lat0, lon0, tp, rt, t_end, plum_only=False, occ=None)
                              or (cls_e != last["maxCls"] and abs(vmax_e - last["max"]) >= 0.3))
                     area_added = len(areas) > len(last["areas"])   # 警報対象地域の追加は即続報
                     e_ = T - T0
-                    in_burst = e_ < burst_len
-                    per = _eew_period(mag, e_)
+                    in_burst = e_ < _eew_burst_len(mag_cur)
+                    per = _eew_period(mag_cur, e_)
                     gap = T - last["t"]
                     # バースト中: 推定の変化・地域ごとの予測震度の変化のたびに続報（1秒間隔まで）。
                     # バースト後: 定期更新(20秒刻み)と警報地域の追加のみ。
@@ -1845,6 +1876,7 @@ def eew_stream(mag, depth, lat0, lon0, tp, rt, t_end, plum_only=False, occ=None)
                     if after_peak:
                         break
         switched = False
+        T_stop = _stop_time(mag_cur, t_last_est, t_last_obs, po)      # 推定・観測の更新に合わせて終了時刻も更新
         T += step
         yield ("upto", T - 0.001)
 
