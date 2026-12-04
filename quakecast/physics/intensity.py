@@ -104,7 +104,18 @@ P_S_JUMP = 0.7  # S波到達時にP波の最大震度より何階級強く立ち
 # 大きくするほどEEWのS波検出（フレーム差>0.8）がしやすい。0.7は実測への合いやすさと検出率の折衷
 P_ONSET_DROP = 1.5  # P波到達時の震度は、S波直前のP波震度より何階級低く始まるか
 
-DECAY_SCALE = 6.0  # リアルタイム震度の減衰の速さの倍率（旧式=1.0、前回=2.5。大きいほど早く収まる。1段階あたり約10秒）
+# 減衰（コーダ波）: S波の最大後の揺れの包絡は「幾何減衰 1/t（べき乗）× 散乱減衰 exp(-t/τ)」で小さくなる。
+# 震度は PGV の対数（I = 2.68 + 1.72·log10 PGV）なので、減衰量[震度]は次の式になる:
+#   ΔI(t) = 1.72 · ( CODA_POWER·log10(1 + t/t0) + log10(e)·t/τ )
+# 以前は「毎秒一定（約1段階/10秒）」の直線で、M7でも1分、M8でも2分で完全に静まり、
+# 揺れ終わりが不自然に唐突だった。この式だと、直後は速く（約1段階/10秒）、その後は次第にゆっくり落ち、
+# 大きい地震・遠い観測点・軟弱地盤ほど長く尾を引く。
+CODA_POWER = 1.0  # 幾何減衰の指数（実体波のコーダは約1。大きいほど序盤の落ち方が急）
+CODA_TAU0 = 40.0  # M6・震央距離0km・標準地盤での散乱減衰の時定数τ[秒]
+CODA_TAU_M = 0.25  # τ が M で 10^(CODA_TAU_M·(M−6)) 倍になる（M7で約1.8倍）
+CODA_TAU_MIN, CODA_TAU_MAX = 15.0, 90.0  # τ の下限・上限[秒]
+CODA_T0_MIN = 4.0  # t0 の下限[秒]（t0 ≒ 震動継続時間の半分）
+CODA_TAU_FAR = 0.6  # 震央距離300kmでτが何割延びるか（遠方ほど分散して長く続く）
 
 
 def realtime_frames(m01, kyori, dep_p, tf, p_curve, s_curve, tatsu, mag=None):
@@ -145,9 +156,11 @@ def realtime_frames(m01, kyori, dep_p, tf, p_curve, s_curve, tatsu, mag=None):
     t_rise = 2.0 + 0.3 * tdur + 0.03 * k2  # S波到達から最大震度に達するまで[秒]
     ks_t = (m01 - s0) / t_rise  # 立ち上がりの速さ[震度/秒]
     t_hold = t_rise + 0.4 * tdur + 2.0  # S波到達から減衰が始まるまで[秒]
-    decay_rate = (
-        DECAY_SCALE * 0.005 * (1.4 + (3.5 / bai) / 4.0)
-    )  # 減衰の速さ[震度/秒]（軟弱地盤ほど長く揺れる点は従来どおり）
+    # 減衰（コーダ）のパラメータ: τ（散乱減衰の時定数）は M・距離・地盤で変わる
+    m_eff = float(mag) if mag is not None else 6.0
+    soft = np.clip(((1.4 + (3.5 / 0.45) / 4.0) / (1.4 + (3.5 / bai) / 4.0)) ** 0.5, 0.7, 1.6)  # 軟弱地盤ほど長く揺れる（従来の傾向を維持）
+    coda_tau = np.clip(CODA_TAU0 * 10.0 ** (CODA_TAU_M * (m_eff - 6.0)), CODA_TAU_MIN, CODA_TAU_MAX) * (1.0 + CODA_TAU_FAR * k2 / 300.0) * soft
+    coda_t0 = max(CODA_T0_MIN, 0.5 * tdur)
     floor_thr = -3.3 + (1.0 + bai * 3.0) / 4.0
     floor_val = -3.6 + (1.0 + bai * 3.0) / 4.0
 
@@ -167,7 +180,9 @@ def realtime_frames(m01, kyori, dep_p, tf, p_curve, s_curve, tatsu, mag=None):
 
             over = v > m01[None, :]
             tt = tf[a:b, None] - (tatsu[None, :] + t_hold[None, :])  # S波到達からt_hold秒後に減衰開始
-            dec = np.where(tt > 0, tt * decay_rate[None, :], 0.0)
+            tpos = np.maximum(tt, 0.0)
+            dec = 1.72 * (CODA_POWER * np.log10(1.0 + tpos / coda_t0) + 0.4343 * tpos / coda_tau[None, :])  # 時間に対して下に凸（序盤は速く、後半はゆっくり）
+            dec = np.where(tt > 0, dec, 0.0)
             v_over = np.where(dec > 0, np.maximum(m01[None, :] - dec, -10.0), m01[None, :])
             v = np.where(over, v_over, v)
 
