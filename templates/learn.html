@@ -163,7 +163,7 @@ $("bgo").onclick = async () => {
       while (next < sd.uploads.length) {
         const i = next++;
         try {
-          const r = await fetch(sd.uploads[i].url, { method: "PUT", body: bpicked[i] });
+          const r = await fetch(sd.uploads[i].url, { method: "PUT", body: new Blob([bpicked[i]]) })  // 型なしBlob: Content-Typeを付けず、CORSの許可ヘッダー問題を避ける;
           if (!r.ok) throw new Error("HTTP " + r.status);
         } catch (e) { failed++; if (failed <= 3) ul.appendChild(el("li", `${bpicked[i].name}: 送信に失敗（${e.message}）。保存先のCORS設定を確認してください`, "ng")); }
         done++; $("bprog").textContent = `送信中 ${done}/${sd.uploads.length}`;
