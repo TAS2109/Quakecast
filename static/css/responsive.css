@@ -1,0 +1,131 @@
+/* iPad など中間幅: 左の設定パネル（幅310px）と下の再生バー・実行ボタン・HUDが重ならないよう、パネルの右側へ寄せる */
+@media (min-width: 701px) and (max-width: 1400px) {
+  #bar {
+    left: 330px;
+    right: 10px;
+    transform: none;
+    width: auto;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  }
+  #runFab {
+    left: calc(330px + (100% - 340px) / 2);
+    bottom: calc(164px + env(safe-area-inset-bottom, 0px));
+  }
+  #panel {
+    max-height: calc(100% - 20px - env(safe-area-inset-bottom, 0px));
+  }
+  #simClk {
+    bottom: calc(172px + env(safe-area-inset-bottom, 0px));
+  }
+  #mxIco {
+    bottom: calc(236px + env(safe-area-inset-bottom, 0px));
+  }
+}
+@media (min-width: 701px) and (max-width: 1100px) {
+  #hud {
+    top: 54px;
+    left: 330px;
+    transform: none;
+  }
+  #rightcol {
+    top: 100px;
+    max-height: calc(100% - 300px);
+  }
+}
+@media (max-width: 700px) {
+  #bar {
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  }
+  #tabbar {
+    top: 10px;
+    left: 74px;
+    right: auto;
+  }
+  #tabbar button {
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+  #mxIco {
+    right: auto;
+    left: 10px;
+    bottom: calc(240px + env(safe-area-inset-bottom, 0px));
+  }
+  #infoView,
+  #tsuView {
+    padding-top: 54px;
+  }
+  #simClk {
+    right: auto;
+    left: 10px;
+    bottom: calc(172px + env(safe-area-inset-bottom, 0px));
+  }
+  #simClk #clkT {
+    font-size: 15px;
+  }
+  #runFab {
+    left: auto;
+    right: 10px;
+    transform: none;
+    bottom: calc(172px + env(safe-area-inset-bottom, 0px));
+    padding: 9px 16px;
+    font-size: 14px;
+  }
+  .pclose {
+    display: inline-block;
+  }
+  #rcToggle {
+    display: block;
+  }
+  #infoHead,
+  #tsuHead {
+    padding-right: 16px;
+  }
+  #infoMain,
+  #tsuMain {
+    flex-direction: column;
+  }
+  #infoMapCol,
+  #tsuMapCol {
+    flex: none;
+    height: 42%;
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+  }
+  #infoBody,
+  #tsuBody {
+    flex: 1 1 auto;
+  }
+  #iList {
+    max-height: 24vh;
+  }
+  #panel {
+    width: calc(100% - 20px);
+    max-height: 62%;
+    top: 92px;
+    display: none;
+  }
+  #panel.open {
+    display: block;
+  }
+  #toggle {
+    display: block;
+  }
+  #hud {
+    top: 50px;
+    left: 10px;
+    right: 10px;
+    transform: none;
+    padding: 5px 9px;
+    gap: 8px;
+    font-size: 12px;
+    justify-content: space-between;
+  }
+  #hud .lbl {
+    display: none;
+  }
+  #rightcol {
+    top: 92px;
+    width: min(320px, calc(100% - 20px));
+    max-height: calc(100% - 230px);
+  }
+}

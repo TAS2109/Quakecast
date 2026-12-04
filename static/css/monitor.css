@@ -1,0 +1,211 @@
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+td {
+  padding: 3px 4px;
+  border-bottom: 1px solid #222b3b;
+}
+td.num {
+  text-align: right;
+  white-space: nowrap;
+}
+.chip {
+  display: inline-block;
+  min-width: 34px;
+  text-align: center;
+  border-radius: 5px;
+  padding: 1px 6px;
+  font-weight: 700;
+  font-size: 12px;
+  color: #fff;
+  text-shadow: 0 0 2px #000a;
+}
+#maxbox {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+}
+#maxbox .big {
+  font-size: 26px;
+  font-weight: 800;
+  min-width: 64px;
+  text-align: center;
+  border-radius: 8px;
+  padding: 2px 8px;
+}
+#hud {
+  position: absolute;
+  z-index: 1000;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 7px 14px;
+  font-size: 13px;
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  white-space: nowrap;
+}
+#hud b {
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+#hud .lbl {
+  color: var(--sub);
+  font-size: 11px;
+  margin-right: 4px;
+}
+#simClk {
+  position: absolute;
+  z-index: 1100;
+  right: 10px;
+  bottom: 84px;
+  background: rgba(14, 20, 34, 0.82);
+  border: 1px solid #2c3a57;
+  border-radius: 8px;
+  padding: 5px 9px;
+  color: #e6ecf8;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  backdrop-filter: blur(3px);
+}
+#simClk #clkT {
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  cursor: pointer;
+}
+#simClk #clkD {
+  font-size: 10.5px;
+  color: #9fb0cf;
+}
+#simClk .clkCtl {
+  display: none;
+  margin-top: 4px;
+  gap: 4px;
+  align-items: center;
+  justify-content: flex-end;
+}
+#simClk.edit .clkCtl {
+  display: flex;
+}
+#simClk .clkHint {
+  font-size: 11px;
+  color: #7fb8ff;
+  cursor: pointer;
+  margin-top: 2px;
+  text-decoration: underline;
+}
+#simClk.edit .clkHint {
+  display: none;
+}
+#simClk {
+  border-color: #3b6fb5;
+  cursor: pointer;
+}
+#simClk #clkT {
+  text-decoration: underline dotted #7fb8ff;
+  text-underline-offset: 3px;
+}
+#simClk input {
+  background: #0e1422;
+  color: #e6ecf8;
+  border: 1px solid #2c3a57;
+  border-radius: 4px;
+  font-size: 11px;
+  padding: 2px 3px;
+}
+#simClk button {
+  background: #2c3a57;
+  color: #e6ecf8;
+  border: 0;
+  border-radius: 4px;
+  font-size: 11px;
+  padding: 3px 6px;
+  cursor: pointer;
+}
+#bar {
+  position: absolute;
+  z-index: 1000;
+  left: 50%;
+  bottom: 26px;
+  transform: translateX(-50%);
+  width: min(760px, calc(100% - 20px));
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+#ctl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+#ctl #seek {
+  order: -1;
+  flex: 0 0 100%;
+  width: 100%;
+  margin: 0 0 2px;
+} /* シークバーは凡例と同じ幅で1行目に */
+#ctl button {
+  padding: 6px 10px;
+  min-width: 44px;
+  text-align: center;
+}
+#ctl select {
+  flex: 0 0 96px;
+  width: 96px;
+  padding: 5px 6px;
+  font-size: 13px;
+  text-align: center;
+  text-align-last: center;
+}
+#tlabel {
+  flex: 1;
+  font-size: 13px;
+  min-width: 64px;
+  text-align: left;
+  margin-left: 6px;
+  font-variant-numeric: tabular-nums;
+}
+#legend {
+  margin-top: 8px;
+}
+#legend canvas {
+  width: 100%;
+  height: 12px;
+  border-radius: 6px;
+  display: block;
+}
+#ticks {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--sub);
+  margin-top: 2px;
+}
+.epi {
+  color: #ff4d4d;
+  font-size: 26px;
+  font-weight: 900;
+  text-shadow:
+    0 0 4px #000,
+    0 0 8px #000;
+  line-height: 26px;
+  text-align: center;
+}
+.foot {
+  font-size: 10.5px;
+  color: var(--sub);
+  line-height: 1.55;
+  margin-top: 14px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}

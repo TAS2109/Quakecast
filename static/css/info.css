@@ -1,1 +1,242 @@
-
+/* 地震情報タブ: 右側は「地震の一覧（上）」と「選んだ対象の詳細（下）」に分ける */
+#infoHead .sp {
+  flex: 1;
+}
+#infoBody {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+#iTop {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-bottom: 1px solid var(--line);
+  background: #121826;
+}
+#iSum {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 9px 14px;
+  font-size: 12px;
+  color: var(--sub);
+}
+#iSum b {
+  color: var(--fg, #e6ebf5);
+  font-size: 14px;
+}
+#iSum .sp {
+  flex: 1;
+}
+#iSum select {
+  width: auto;
+  padding: 3px 6px;
+  font-size: 12px;
+}
+#iList {
+  flex: none;
+  max-height: 34vh;
+  overflow: auto;
+  border-top: 1px solid #222b3b;
+}
+#iDetail {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 14px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.iqr {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 14px;
+  border-bottom: 1px solid #222b3b;
+  cursor: pointer;
+  font-size: 12.5px;
+  user-select: none;
+}
+.iqr:hover {
+  background: #1a2234;
+}
+.iqr.sel {
+  background: #1d2a44;
+  box-shadow: inset 3px 0 0 var(--acc);
+}
+.iqr.new {
+  animation: inew 1.6s ease-out;
+}
+.iqr.all {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #162033;
+  font-weight: 700;
+}
+.iqr.all.sel {
+  background: #1d2a44;
+}
+.iqr .qm {
+  flex: 1;
+  min-width: 0;
+}
+.iqr .q1 {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.iqr .q2 {
+  font-size: 11px;
+  color: var(--sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.iqr .chip {
+  flex: none;
+  min-width: 0;
+  padding: 2px 7px;
+}
+.no {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: 22px;
+  height: 22px;
+  border-radius: 11px;
+  padding: 0 4px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #111;
+  box-sizing: border-box;
+}
+.no.all {
+  background: #8aa0c0;
+  font-size: 11px;
+}
+.isec {
+  border-top: 1px solid var(--line);
+}
+.ish {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 7px 14px;
+  background: #161d2b;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--sub);
+}
+.ish .icnt {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ish .cn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-weight: 700;
+  color: #e6ebf5;
+}
+.ish .cn .chip {
+  min-width: 0;
+  padding: 1px 5px;
+}
+.isec .dist {
+  padding: 6px 14px 8px;
+}
+.isec .dist .ic {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 4px 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.isec .dist .ic .chip {
+  flex: none;
+  min-width: 64px;
+}
+.isec .dist .ia {
+  flex: 1;
+  min-width: 0;
+  color: #dfe6f3;
+}
+.isec .dist .ia i {
+  font-style: normal;
+  color: var(--sub);
+  font-size: 11px;
+}
+.isec .dist .an {
+  display: inline-block;
+  margin-right: 2px;
+}
+.isec .dist sup.src {
+  font-size: 10px;
+  font-weight: 800;
+  margin-left: 1px;
+}
+#imCap {
+  position: absolute;
+  z-index: 1000;
+  left: 56px;
+  top: 10px;
+  right: 10px;
+  max-width: calc(100% - 66px);
+  display: none;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 12.5px;
+  pointer-events: none;
+  width: fit-content;
+}
+#imCap b {
+  font-size: 13px;
+}
+#imCap .chip {
+  min-width: 0;
+  padding: 1px 6px;
+}
+#imCap .sub {
+  color: var(--sub);
+  font-size: 11.5px;
+}
+.imdot {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  box-sizing: border-box;
+  border: 2px solid;
+  opacity: 0.85;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  font-weight: 800;
+  color: #fff;
+  background: #0b1220aa;
+}
+.eewcard .eh {
+  height: auto;
+  min-height: 24px;
+}
+.eewcard .ett {
+  white-space: normal;
+  overflow: visible;
+  line-height: 1.3;
+}

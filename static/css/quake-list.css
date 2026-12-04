@@ -1,0 +1,141 @@
+.qb {
+  border: 1px solid var(--line);
+  border-left-width: 4px;
+  border-radius: 8px;
+  padding: 2px 8px 8px;
+  margin-bottom: 8px;
+  background: #0e131c55;
+}
+.qb.sel {
+  background: #1d263655;
+  border-color: #3b4a66;
+}
+.qb.qc {
+  padding: 3px 8px 4px;
+  cursor: pointer;
+}
+.qb.qc:hover {
+  background: #26324a55;
+}
+.qb.qc .qh {
+  margin-top: 2px;
+}
+#qlist.qmany {
+  max-height: 62vh;
+  overflow: auto;
+  padding-right: 2px;
+} /* 地震が増えても、下の設定に届くようにリスト内でスクロール */
+#qLive {
+  display: none;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  margin-bottom: 6px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 8px 12px;
+}
+#qLive .ql-s {
+  font-size: 11px;
+  color: var(--sub);
+}
+#qLive .ql-r {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 6px;
+  font-size: 13px;
+}
+#qLive input {
+  width: 74px;
+  padding: 4px 6px;
+  font-size: 13px;
+}
+#qLive .ql-b {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+#qLive .ql-b button {
+  flex: 1;
+  margin: 0;
+  padding: 6px 8px;
+  font-size: 13px;
+}
+#ctl button.on {
+  background: #2b6cb0;
+  border-color: #4da3ff;
+  color: #fff;
+}
+.qh {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 13px;
+}
+.qh .qd {
+  flex: 1;
+  font-size: 10.5px;
+  color: var(--sub);
+}
+.qh .qx {
+  padding: 1px 7px;
+  font-size: 12px;
+}
+.aft {
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 2px 8px 8px;
+  background: #0e131c55;
+}
+.aft > summary {
+  cursor: pointer;
+  font-size: 13px;
+  margin-top: 6px;
+  font-weight: 600;
+}
+.aft .ar {
+  display: flex;
+  gap: 6px;
+  align-items: flex-end;
+  margin-top: 2px;
+}
+.aft .ar > div {
+  flex: 1;
+  min-width: 0;
+}
+.aft .ar label {
+  margin: 6px 0 2px;
+  font-size: 11px;
+}
+.aft input[type='number'],
+.aft select {
+  padding: 5px 6px;
+  font-size: 13px;
+}
+.aft .abtn {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+.aft .abtn button {
+  flex: 1;
+  margin: 0;
+  padding: 6px 6px;
+  font-size: 12px;
+}
+button.sec {
+  width: 100%;
+  margin-top: 2px;
+  font-size: 13px;
+  padding: 7px 10px;
+}
+button.sec:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

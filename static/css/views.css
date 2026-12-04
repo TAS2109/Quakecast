@@ -1,0 +1,333 @@
+/* 画面切替タブ（強震モニタ / 地震情報） */
+#tabbar {
+  position: fixed;
+  z-index: 2100;
+  top: 10px;
+  right: 58px;
+  display: flex;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 3px;
+  backdrop-filter: blur(6px);
+}
+#tabbar button {
+  border: none;
+  background: none;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--sub);
+  position: relative;
+  white-space: nowrap;
+}
+#tabbar button.on {
+  background: var(--acc);
+  color: #04101f;
+}
+#tabbar .badge {
+  position: absolute;
+  top: -5px;
+  right: -3px;
+  min-width: 18px;
+  height: 18px;
+  line-height: 18px;
+  border-radius: 9px;
+  background: #ff4d4d;
+  color: #fff;
+  font-size: 11px;
+  padding: 0 5px;
+  display: none;
+  text-align: center;
+}
+#tsuBody .tsucard {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 10px 14px;
+}
+#tsuBody .tsucard .tt {
+  font-size: 15px;
+}
+#tsuBody .tsucard .tx,
+#tsuBody .tsucard td,
+#tsuBody .tsucard .tm {
+  font-size: 13px;
+}
+#tsuBody .tsucard .tw {
+  max-height: none;
+}
+body.modeSim #eewcards,
+body.modeSim #tsucard,
+body.modeSim #tabbar,
+body.modeSim #infoView,
+body.modeSim #tsuView {
+  display: none !important;
+}
+#infoView,
+#tsuView {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  background: var(--bg);
+  flex-direction: column;
+}
+#infoHead,
+#tsuHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 280px 10px 16px;
+  border-bottom: 1px solid var(--line);
+}
+#infoHead .it,
+#tsuHead .it {
+  font-size: 16px;
+  font-weight: 800;
+  margin-right: 6px;
+}
+#infoHead label,
+#tsuHead label {
+  font-size: 12px;
+  color: var(--sub);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+#infoHead input,
+#tsuHead input {
+  width: auto;
+}
+#iTime,
+#tTime {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--sub);
+  min-width: 150px;
+}
+#infoMain,
+#tsuMain {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+#infoMapCol,
+#tsuMapCol {
+  flex: 1 1 55%;
+  min-width: 0;
+  position: relative;
+  border-right: 1px solid var(--line);
+}
+#imap,
+#tmap {
+  position: absolute;
+  inset: 0;
+  background: #0b1220;
+}
+#imLegend,
+#tmLegend {
+  position: absolute;
+  z-index: 1000;
+  left: 10px;
+  bottom: 10px;
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  padding: 5px 7px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 11px;
+  color: var(--sub);
+}
+#imLegend .chip,
+#tmLegend .chip {
+  min-width: 0;
+  padding: 1px 5px;
+  font-size: 11px;
+}
+.imk {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  border: 1px solid #0b1220;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 0 0 1px #0008;
+}
+#infoBody,
+#tsuBody {
+  flex: 1 1 45%;
+  min-width: 0;
+  overflow: auto;
+  padding: 14px 16px 40px;
+}
+.itw {
+  max-height: 340px;
+  overflow: auto;
+}
+.itbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.itbl th,
+.itbl td {
+  padding: 5px 12px;
+  border-bottom: 1px solid #222b3b;
+  text-align: left;
+}
+.itbl th {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+  font-size: 11px;
+  color: var(--sub);
+  font-weight: 700;
+}
+.itbl .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+#infoBody .wrap {
+  max-width: 860px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.iempty {
+  color: var(--sub);
+  font-size: 13px;
+  line-height: 1.7;
+  text-align: center;
+  margin-top: 60px;
+}
+.igc {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  overflow: hidden;
+}
+.igh {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  background: #1d2636;
+  border-bottom: 1px solid var(--line);
+}
+.igh .gt {
+  font-size: 15px;
+  font-weight: 800;
+}
+.igh .gs {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  color: #cfd8ea;
+  line-height: 1.5;
+}
+.igh .gm {
+  font-size: 11px;
+  color: #ffd23b;
+}
+.ir {
+  padding: 10px 14px;
+  border-bottom: 1px solid #222b3b;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.ir:last-child {
+  border-bottom: none;
+}
+.ir.new {
+  animation: inew 1.6s ease-out;
+}
+@keyframes inew {
+  0% {
+    background: #3b9cff55;
+  }
+  100% {
+    background: transparent;
+  }
+}
+.ir .rh {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.ir .rh b {
+  font-size: 13.5px;
+}
+.ir .rh .rt {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+}
+.ir .rh .ru {
+  font-size: 11px;
+  color: #ffd23b;
+}
+.ir .im {
+  font-size: 12.5px;
+  color: #e6ebf5;
+  margin: 2px 0;
+}
+.ir .ic {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 3px 0;
+}
+.ir .ic .chip {
+  flex: none;
+  min-width: 64px;
+}
+.ir .ia {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  color: #dfe6f3;
+}
+.ir .ia i {
+  font-style: normal;
+  color: var(--sub);
+  font-size: 11px;
+}
+.ir .itsu {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #9be7ff;
+}
+.ir .inote {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--sub);
+}
+.ir .bl {
+  font-size: 12.5px;
+  margin: 2px 0;
+  color: #e6ebf5;
+}
+.ir .im {
+  display: block;
+}
+.ir .ia b {
+  color: #cfd8ea;
+  font-weight: 700;
+  margin-left: 2px;
+}
+.ir .ia .pf {
+  display: inline-block;
+  margin-right: 10px;
+}
