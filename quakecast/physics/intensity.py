@@ -104,7 +104,7 @@ P_S_JUMP = 0.7  # S波到達時にP波の最大震度より何階級強く立ち
 # 大きくするほどEEWのS波検出（フレーム差>0.8）がしやすい。0.7は実測への合いやすさと検出率の折衷
 P_ONSET_DROP = 1.5  # P波到達時の震度は、S波直前のP波震度より何階級低く始まるか
 
-DECAY_SCALE = 2.5  # リアルタイム震度の減衰の速さの倍率（旧式=1.0。大きいほど早く収まる）
+DECAY_SCALE = 6.0  # リアルタイム震度の減衰の速さの倍率（旧式=1.0、前回=2.5。大きいほど早く収まる。1段階あたり約10秒）
 
 
 def realtime_frames(m01, kyori, dep_p, tf, p_curve, s_curve, tatsu, mag=None):
@@ -144,7 +144,7 @@ def realtime_frames(m01, kyori, dep_p, tf, p_curve, s_curve, tatsu, mag=None):
     tdur = 10.0 ** (0.5 * float(mag) - 2.2) if mag is not None else 6.0
     t_rise = 2.0 + 0.3 * tdur + 0.03 * k2  # S波到達から最大震度に達するまで[秒]
     ks_t = (m01 - s0) / t_rise  # 立ち上がりの速さ[震度/秒]
-    t_hold = t_rise + 0.7 * tdur + 5.0  # S波到達から減衰が始まるまで[秒]
+    t_hold = t_rise + 0.4 * tdur + 2.0  # S波到達から減衰が始まるまで[秒]
     decay_rate = (
         DECAY_SCALE * 0.005 * (1.4 + (3.5 / bai) / 4.0)
     )  # 減衰の速さ[震度/秒]（軟弱地盤ほど長く揺れる点は従来どおり）
