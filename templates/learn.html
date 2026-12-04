@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>実データ学習 - Quakecast</title>
+<style>
+  :root { --bg:#0f1318; --panel:#171d25; --line:#2a323d; --fg:#e6eaf0; --sub:#93a0b0; --acc:#4da3ff; --ok:#3ecf8e; --ng:#ff6b6b; --warn:#ffb454; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.6 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif; }
+  main { max-width:980px; margin:0 auto; padding:16px; }
+  h1 { font-size:20px; margin:4px 0 2px; } h2 { font-size:16px; margin:0 0 10px; }
+  a { color:var(--acc); }
+  .sub { color:var(--sub); font-size:13px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; margin:14px 0; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  input[type=password] { background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:8px 10px; min-width:240px; }
+  button { background:var(--acc); color:#04121f; border:0; border-radius:6px; padding:9px 16px; font-weight:600; cursor:pointer; }
+  button:disabled { opacity:.45; cursor:default; } button.ghost { background:transparent; color:var(--fg); border:1px solid var(--line); font-weight:400; }
+  #drop { border:2px dashed var(--line); border-radius:10px; padding:26px 12px; text-align:center; color:var(--sub); margin:10px 0; }
+  #drop.over { border-color:var(--acc); color:var(--fg); }
+  .banner { padding:9px 12px; border-radius:8px; margin:8px 0; font-size:14px; }
+  .banner.warn { background:#3a2c12; border:1px solid #6b4d16; color:var(--warn); }
+  .banner.off { background:#3a1717; border:1px solid #6b2020; color:var(--ng); }
+  .tw { overflow-x:auto; }
+  table { border-collapse:collapse; width:100%; font-size:13px; white-space:nowrap; }
+  th, td { text-align:right; padding:5px 8px; border-bottom:1px solid var(--line); } th:first-child, td:first-child { text-align:left; }
+  th { color:var(--sub); font-weight:500; } tr.click { cursor:pointer; } tr.click:hover { background:#1d2631; }
+  ul.msg { margin:6px 0; padding-left:18px; font-size:13px; } ul.msg li.ng { color:var(--ng); } ul.msg li.ok { color:var(--ok); } ul.msg li.sk { color:var(--warn); }
+  svg { width:100%; height:auto; background:var(--bg); border:1px solid var(--line); border-radius:8px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>実データ学習</h1>
+  <div class="sub">K-NET / KiK-net の強震波形ASCII（加速度）をアップロードすると、気象庁方式の計測震度と、震度の上昇・減少ペースを計算して保存します。</div>
+
+  <div id="bn-off" class="banner off" hidden>管理者トークン（環境変数 QC_ADMIN_TOKEN）が未設定のため、アップロードは無効です。閲覧のみできます。</div>
+  <div id="bn-warn" class="banner warn" hidden>保存先がこのサーバーのローカルディスクです。再デプロイすると消えます。消したくない場合は S3互換ストレージ（R2など）を設定してください（環境変数 QC_S3_*）。</div>
+
+  <section>
+    <h2>1. アップロード</h2>
+    <div class="row">
+      <input type="password" id="token" placeholder="管理者トークン" autocomplete="off">
+    </div>
+    <div id="drop">ここにファイルをドロップ、またはクリックして選択<br>
+      <span class="sub">.NS .EW .UD の3成分をそろえて。zip / tar.gz もそのまま。1回 {{ max_records }} 観測点まで・{{ max_mb }}MBまで</span></div>
+    <input type="file" id="files" multiple hidden>
+    <div class="row"><button id="go" disabled>アップロードして計算</button><span id="picked" class="sub"></span></div>
+    <ul class="msg" id="result"></ul>
+  </section>
+
+  <section>
+    <h2>1b. 大量アップロード（大きな地震の数百観測点）</h2>
+    <div class="sub">ファイルはこのサイトを通さず保存先へ直接送り、計算は GitHub Actions が行います。K-NETから落とした tar.gz / zip をそのまま、または .NS .EW .UD を何百個でも選べます（1ファイル{{ batch_file_mb }}MB・合計{{ batch_total_mb }}MBまで）。</div>
+    <div class="row" style="margin-top:8px"><input type="file" id="bfiles" multiple><button id="bgo" disabled>直接アップロードして処理を開始</button></div>
+    <div class="sub" id="bprog"></div>
+    <ul class="msg" id="bresult"></ul>
+    <div class="tw"><table id="batches"></table></div>
+  </section>
+
+  <section>
+    <h2>2. 較正の下見（マグニチュード帯 × 震源距離帯の中央値）</h2>
+    <div class="sub">データが増えるほど信頼できます。件数 n が少ない行は参考程度にしてください。</div>
+    <div class="tw"><table id="sum"></table></div>
+  </section>
+
+  <section>
+    <h2>3. 保存済みの観測記録</h2>
+    <div class="sub">行をクリックすると、1秒ごとの震度の変化を表示します。</div>
+    <div class="tw"><table id="rec"></table></div>
+    <div id="detail" style="margin-top:12px" hidden>
+      <div class="row"><b id="d-title"></b><button class="ghost" id="d-del" hidden>この記録を削除</button></div>
+      <svg id="chart" viewBox="0 0 640 260"></svg>
+      <div class="sub">青: 1秒窓の震度（揺れの強さの上下）／ 灰: 先頭からの累積の震度 ／ 縦線: 揺れの始まり・窓震度のピーク</div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+let picked = [];
+let enabled = false;
+
+function fmt(v, d = 1) { return v === null || v === undefined ? "–" : Number(v).toFixed(d); }
+function table(tbl, head, rows, onclick) {
+  tbl.replaceChildren();
+  const tr = el("tr"); head.forEach(h => tr.appendChild(el("th", h))); tbl.appendChild(tr);
+  rows.forEach(r => {
+    const t = el("tr", undefined, onclick ? "click" : ""); r.cells.forEach(c => t.appendChild(el("td", c)));
+    if (onclick) t.onclick = () => onclick(r.id); tbl.appendChild(t);
+  });
+  if (!rows.length) { const t = el("tr"); const td = el("td", "まだデータがありません"); td.colSpan = head.length; t.appendChild(td); tbl.appendChild(t); }
+}
+
+async function loadStatus() {
+  const s = await (await fetch("/api/learn/status")).json();
+  enabled = s.enabled;
+  $("bn-off").hidden = s.enabled;
+  $("bn-warn").hidden = s.persistent;
+  refreshGo();
+}
+async function loadSummary() {
+  const d = await (await fetch("/api/learn/summary")).json();
+  table($("sum"), ["M帯", "震源距離", "n", "震度(中央)", "上昇:ピークまで(秒)", "上昇:平均(震度/秒)", "減少:1下がるまで(秒)", "減少:傾き(震度/秒)", "継続5-95%(秒)"],
+    d.rows.map(r => ({ cells: [r.mag, r.dist, r.n, fmt(r.shindo), fmt(r.t_to_peak_s), fmt(r.rise_mean_slope, 3), fmt(r.decay_t_to_m1_s), fmt(r.decay_slope, 3), fmt(r.dur_5_95_s)] })));
+}
+async function loadRecords() {
+  const d = await (await fetch("/api/learn/records")).json();
+  table($("rec"), ["観測点", "震源時刻", "M", "深さ", "震源距離km", "PGA gal", "計測震度", "階級値", "揺れ始め(秒)", "ピーク(秒)"],
+    d.records.map(r => ({ id: r.id, cells: [r.station + (r.borehole ? "(地中)" : ""), r.origin_time, fmt(r.mag), fmt(r.depth, 0), fmt(r.hypo_km), fmt(r.pga_gal), fmt(r.shindo, 2), fmt(r.shindo_disp), fmt(r.onset_s), fmt(r.t_peak_s, 0)] })), showDetail);
+}
+async function loadBatches() {
+  const d = await (await fetch("/api/learn/batches")).json();
+  const label = { uploading: "アップロード中", queued: "処理待ち", running: "処理中", done: "完了", failed: "失敗" };
+  table($("batches"), ["バッチ", "状態", "ファイル", "観測点(保存)", "読めない", "不完全", "所要(秒)", "メモ"],
+    d.batches.map(b => ({ cells: [b.batch, label[b.state] || b.state, b.files ?? "–", b.stations_ok ?? "–", b.error_count ?? "–", b.skipped_count ?? "–", b.seconds ?? "–",
+      b.error || (b.errors && b.errors[0]) || ""] })));
+}
+function refreshAll() { loadSummary(); loadRecords(); loadBatches(); }
+
+function refreshGo() { $("go").disabled = !(enabled && picked.length && $("token").value); }
+function setPicked(list) {
+  picked = Array.from(list); $("picked").textContent = picked.length ? picked.length + " ファイル選択中" : ""; refreshGo();
+}
+$("drop").onclick = () => $("files").click();
+$("files").onchange = e => setPicked(e.target.files);
+$("token").oninput = refreshGo;
+["dragover", "dragenter"].forEach(ev => $("drop").addEventListener(ev, e => { e.preventDefault(); $("drop").classList.add("over"); }));
+["dragleave", "drop"].forEach(ev => $("drop").addEventListener(ev, e => { e.preventDefault(); $("drop").classList.remove("over"); }));
+$("drop").addEventListener("drop", e => setPicked(e.dataTransfer.files));
+
+$("go").onclick = async () => {
+  $("go").disabled = true; $("result").replaceChildren(el("li", "計算中…（数十秒かかることがあります）"));
+  const fd = new FormData(); picked.forEach(f => fd.append("files", f));
+  try {
+    const r = await fetch("/api/learn/upload", { method: "POST", headers: { "X-Admin-Token": $("token").value }, body: fd });
+    const d = await r.json().catch(() => ({ error: "サーバーの応答を読めませんでした（容量超過の可能性）" }));
+    const ul = $("result"); ul.replaceChildren();
+    if (d.error) ul.appendChild(el("li", d.error, "ng"));
+    (d.ok || []).forEach(x => ul.appendChild(el("li", `${x.station}: 計測震度 ${fmt(x.shindo, 2)}（震度階級値 ${fmt(x.shindo_disp)}）を保存`, "ok")));
+    (d.skipped || []).forEach(x => ul.appendChild(el("li", x, "sk")));
+    (d.errors || []).forEach(x => ul.appendChild(el("li", x, "ng")));
+    if (d.ok && d.ok.length) refreshAll();
+  } catch (e) { $("result").replaceChildren(el("li", "通信に失敗しました: " + e, "ng")); }
+  refreshGo();
+};
+
+let bpicked = [];
+function refreshB() { $("bgo").disabled = !(enabled && bpicked.length && $("token").value); }
+$("bfiles").onchange = e => { bpicked = Array.from(e.target.files); $("bprog").textContent = bpicked.length + " ファイル選択中"; refreshB(); };
+$("token").addEventListener("input", refreshB);
+$("bgo").onclick = async () => {
+  const ul = $("bresult"); ul.replaceChildren(); $("bgo").disabled = true;
+  const H = { "X-Admin-Token": $("token").value, "Content-Type": "application/json" };
+  try {
+    const st = await fetch("/api/learn/batch/start", { method: "POST", headers: H, body: JSON.stringify({ files: bpicked.map(f => ({ name: f.name, size: f.size })) }) });
+    const sd = await st.json();
+    if (!st.ok) { ul.appendChild(el("li", sd.error || "開始できませんでした", "ng")); refreshB(); return; }
+    let done = 0, failed = 0, next = 0;
+    const worker = async () => {
+      while (next < sd.uploads.length) {
+        const i = next++;
+        try {
+          const r = await fetch(sd.uploads[i].url, { method: "PUT", body: bpicked[i] });
+          if (!r.ok) throw new Error("HTTP " + r.status);
+        } catch (e) { failed++; if (failed <= 3) ul.appendChild(el("li", `${bpicked[i].name}: 送信に失敗（${e.message}）。保存先のCORS設定を確認してください`, "ng")); }
+        done++; $("bprog").textContent = `送信中 ${done}/${sd.uploads.length}`;
+      }
+    };
+    await Promise.all(Array.from({ length: 4 }, worker));
+    if (failed) { ul.appendChild(el("li", `${failed} ファイルの送信に失敗したため、処理は開始していません。もう一度やり直してください`, "ng")); loadBatches(); refreshB(); return; }
+    const cm = await fetch(`/api/learn/batch/${sd.batch}/commit`, { method: "POST", headers: H });
+    const cd = await cm.json();
+    ul.appendChild(el("li", cm.ok ? `送信完了（${cd.uploaded} ファイル）。${cd.message}` : (cd.error || "確定できませんでした"), cm.ok && cd.dispatched ? "ok" : (cm.ok ? "sk" : "ng")));
+    $("bprog").textContent = "";
+    loadBatches();
+  } catch (e) { ul.appendChild(el("li", "通信に失敗しました: " + e, "ng")); }
+  refreshB();
+};
+setInterval(() => { if (!document.hidden) loadBatches(); }, 15000);
+
+async function showDetail(id) {
+  const r = await (await fetch("/api/learn/records/" + id)).json();
+  $("detail").hidden = false;
+  $("d-title").textContent = `${r.station}  M${fmt(r.mag)}  震源距離${fmt(r.hypo_km)}km  計測震度${fmt(r.shindo, 2)}`;
+  const del = $("d-del"); del.hidden = !enabled;
+  del.onclick = async () => {
+    if (!confirm("この記録（元データも）を削除します。よろしいですか？")) return;
+    const x = await fetch("/api/learn/records/" + id, { method: "DELETE", headers: { "X-Admin-Token": $("token").value } });
+    if (x.ok) { $("detail").hidden = true; refreshAll(); } else alert((await x.json()).error || "削除できませんでした");
+  };
+  draw(r);
+}
+function draw(r) {
+  const svg = $("chart"); svg.replaceChildren();
+  const W = 640, H = 260, L = 38, R = 10, T = 10, B = 26;
+  const win = r.series.win, cum = r.series.cum, n = win.length;
+  const lo = Math.min(-0.5, Math.floor(Math.min(...win))), hi = Math.max(1, Math.ceil(Math.max(...cum)));
+  const x = t => L + (t / n) * (W - L - R), y = v => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+  const ns = "http://www.w3.org/2000/svg";
+  const mk = (tag, a, txt) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); if (txt !== undefined) e.textContent = txt; svg.appendChild(e); return e; };
+  for (let v = Math.ceil(lo); v <= hi; v++) {
+    mk("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: "#2a323d" }); mk("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end", fill: "#93a0b0", "font-size": 11 }, v);
+  }
+  const step = n > 200 ? 60 : n > 80 ? 20 : 10;
+  for (let t = 0; t <= n; t += step) mk("text", { x: x(t), y: H - 8, "text-anchor": "middle", fill: "#93a0b0", "font-size": 11 }, t + "s");
+  const path = (arr, col, w) => mk("polyline", { points: arr.map((v, i) => `${x(i + 1)},${y(v)}`).join(" "), fill: "none", stroke: col, "stroke-width": w });
+  path(cum, "#6b7686", 1.5); path(win, "#4da3ff", 2);
+  const vl = (t, col) => mk("line", { x1: x(t), x2: x(t), y1: T, y2: H - B, stroke: col, "stroke-dasharray": "4 3" });
+  if (r.onset_s !== null) vl(r.onset_s, "#ffb454"); vl(r.t_peak_s, "#3ecf8e");
+}
+
+loadStatus(); refreshAll();
+</script>
+</body>
+</html>
