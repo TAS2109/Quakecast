@@ -1,0 +1,43 @@
+"""地理計算の共通部品（距離・方位・多角形の内外判定）"""
+
+import numpy as np
+
+
+def in_ring(lon, lat, ring):
+    x, y = ring[:, 0], ring[:, 1]
+    x2, y2 = np.roll(x, -1), np.roll(y, -1)
+    cond = (y > lat) != (y2 > lat)
+    dy = np.where(y2 == y, 1e-12, y2 - y)
+    xint = x + (lat - y) * (x2 - x) / dy
+    return bool(np.sum(cond & (lon < xint)) % 2 == 1)
+
+
+def hubeny_km(lat0, lon0, lat, lon):
+    """2点間の距離[km]（ヒュベニの公式。Scratch版「震度計算」と同じ式）"""
+    e2 = 0.00669438
+    phim = (lat0 + lat) / 2.0
+    w = 1.0 - e2 * np.sin(np.radians(phim)) ** 2
+    m_r = 6378137.0 * (1.0 - e2) / (w * np.sqrt(w))
+    n_r = 6378137.0 / np.sqrt(w)
+    dy = np.radians(lat0 - lat) * m_r
+    dx = np.radians(lon0 - lon) * n_r * np.cos(np.radians(phim))
+    return np.sqrt(dx * dx + dy * dy) / 1000.0
+
+
+def planar_km(lat1, lon1, lat2, lon2):
+    """高速な簡易距離[km]（等距円筒近似。EEWの探索用）"""
+    p1, p2 = np.radians(lat1), np.radians(lat2)  # 遠地震源でも誤差が出ないよう大圏距離
+    a = np.sin((p1 - p2) / 2.0) ** 2 + np.cos(p1) * np.cos(p2) * np.sin(np.radians(lon1 - lon2) / 2.0) ** 2
+    return 12742.0 * np.arcsin(np.sqrt(np.minimum(a, 1.0)))
+
+
+def unit_vec(lat, lon):
+    p, l = np.radians(lat), np.radians(lon)
+    c = np.cos(p)
+    return np.stack([c * np.cos(l), c * np.sin(l), np.sin(p)], axis=-1)
+
+
+def gc_dist(ua, ub):
+    """単位ベクトル (A,3) と (B,3) の全組み合わせの大圏距離[km] (A,B)（_planar_kmと同じ値）"""
+    d2 = np.maximum(2.0 - 2.0 * (ua @ ub.T), 0.0)  # 弦長の2乗
+    return 12742.0 * np.arcsin(np.minimum(np.sqrt(d2) * 0.5, 1.0))
