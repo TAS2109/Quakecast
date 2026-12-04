@@ -7,6 +7,7 @@ from quakecast.network.stations import ST_LAND
 from quakecast.physics.intensity import final_intensity, realtime_frames
 from quakecast.physics.travel_time import sanitize_p_curve, sanitize_s_curve, wave_epicentral_km
 
+TAIL_WEAK_S, TAIL_MID_S = 150.0, 360.0  # 揺れの尾を待つ上限[秒]（最大震度3未満 / 3.5〜4.5未満）。コーダ減衰が長くなったぶん以前(90/240)より延ばす
 CLEAR_CAP_S = 2400.0  # 強震モニタの表示を延ばす上限[秒]（全観測点が震度1未満に戻るまで）
 
 
@@ -66,7 +67,7 @@ def quake_core(lat0, lon0, mag, depth, dt=1.0, lite=False):
         # 余震などの小さな地震: 揺れの尾を待つ上限(tail)が決まっているので、その先のフレームは計算しない（結果は同じで計算だけ軽い）
         peak0 = float(m01[ST_LAND].max())
         if peak0 < 4.5:
-            nf_cap = min(nf_cap, int((t_end0 + (90.0 if peak0 < 3.5 else 240.0)) / dt) + 2)
+            nf_cap = min(nf_cap, int((t_end0 + (TAIL_WEAK_S if peak0 < 3.5 else TAIL_MID_S)) / dt) + 2)
     tf = np.arange(nf_cap) * dt
     p_curve = np.interp(tf, tg, p_curve_f)
     s_curve = np.interp(tf, tg, s_curve_f)
@@ -83,7 +84,7 @@ def quake_core(lat0, lon0, mag, depth, dt=1.0, lite=False):
     t_clear = float(tf[act[-1]] + dt) if len(act) else 0.0
     # 全観測点が震度1未満に戻るまで待つが、弱い地震は減衰の尾を長く待たない（波が通過した後の待ちに上限）
     peak_land = float(m01[ST_LAND].max())
-    tail = 90.0 if peak_land < 3.5 else (240.0 if peak_land < 4.5 else None)
+    tail = TAIL_WEAK_S if peak_land < 3.5 else (TAIL_MID_S if peak_land < 4.5 else None)
     t_clear_eff = t_clear + 5.0 if tail is None else min(t_clear + 5.0, t_end0 + tail)
     t_end = float(max(t_end0, min(t_clear_eff, CLEAR_CAP_S - dt)))
     t_ref = float(max(t_end0_old, min(t_clear + 5.0, CLEAR_CAP_S - dt)))  # 従来の終了時刻（津波の発表時刻の計算用）
