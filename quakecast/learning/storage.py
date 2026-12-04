@@ -81,12 +81,30 @@ class S3Store:
 
         self.bucket = config.S3_BUCKET
         self.prefix = config.S3_PREFIX
+        endpoint = config.S3_ENDPOINT or ""
+        if endpoint and "://" not in endpoint:
+            endpoint = "https://" + endpoint  # スキームの付け忘れを補う
+        region = config.S3_REGION
+        # Backblaze B2: リージョンはエンドポイント s3.<region>.backblazeb2.com から取る（署名のリージョンが合わないと失敗する）
+        import re
+
+        m = re.match(r"https?://s3\.([a-z0-9-]+)\.backblazeb2\.com", endpoint)
+        if m:
+            region = m.group(1)
+        from botocore.config import Config
+
+        opts = dict(signature_version="s3v4", s3={"addressing_style": "path"})
+        try:  # 新しいboto3が署名付きURLに付けるチェックサムを、B2が受け付けないため無効にする
+            cfg = Config(request_checksum_calculation="when_required", response_checksum_validation="when_required", **opts)
+        except TypeError:  # 古いbotocore
+            cfg = Config(**opts)
         self.c = boto3.client(
             "s3",
-            endpoint_url=config.S3_ENDPOINT or None,
+            endpoint_url=endpoint or None,
             aws_access_key_id=config.S3_ACCESS_KEY or None,
             aws_secret_access_key=config.S3_SECRET_KEY or None,
-            region_name=config.S3_REGION or None,
+            region_name=region or None,
+            config=cfg,
         )
 
     def _k(self, key):
