@@ -1,1 +1,599 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>Quakecast｜地震の高精度再現・高精度EEWの開発</title>
+    <meta
+      name="description"
+      content="Quakecast は、地震の高精度な再現と、高精度な緊急地震速報（EEW）の開発を目的としたシミュレーターです。"
+    />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}" />
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/panel.css') }}" />
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/monitor.css') }}" />
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/cards.css') }}" />
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/quake-list.css') }}" />
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/views.css') }}" />
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/info.css') }}" />
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/responsive.css') }}" />
+  </head>
+  <body>
+    <div id="map"></div>
+    <button id="toggle">設定</button>
+    <button id="rcToggle" type="button">情報 ▲</button>
+    <button id="runFab" class="idle" title="現在の地震設定でシミュレーションを実行（Enterキーでも可）">
+      ► シミュレーション実行
+    </button>
 
+    <div id="panel" class="open">
+      <h1>Quakecast<button id="panelClose" class="pclose" type="button">✕ 閉じる</button></h1>
+      <div class="hint" style="margin-top: 2px">目的: 地震の<b>高精度な再現</b>と、<b>高精度なEEW</b>の開発</div>
+
+      <h2>① 地震（複数指定できます）</h2>
+      <div id="qlist"></div>
+      <button id="qadd" class="sec">＋ 地震を追加</button>
+      <div style="display: flex; gap: 6px; margin-top: 6px">
+        <button
+          id="qsort"
+          class="sec"
+          type="button"
+          style="margin: 0; font-size: 12px; padding: 5px 6px"
+          title="リストを、発生（秒後）が早い順に並べ替えます"
+        >
+          発生の早い順に並べる
+        </button>
+      </div>
+      <div class="hint" id="qcnt"></div>
+      <div class="sl" style="display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; align-items: center">
+        <select id="slSel" style="flex: 1; min-width: 110px"></select>
+        <button id="slSave" class="sec" style="width: auto; margin: 0; padding: 5px 8px; font-size: 12px">保存</button>
+        <button id="slLoad" class="sec" style="width: auto; margin: 0; padding: 5px 8px; font-size: 12px">読込</button>
+        <button id="slDel" class="sec" style="width: auto; margin: 0; padding: 5px 8px; font-size: 12px">削除</button>
+        <button id="slExp" class="sec" style="width: auto; margin: 0; padding: 5px 8px; font-size: 12px">
+          ↓ ファイル
+        </button>
+        <button id="slImp" class="sec" style="width: auto; margin: 0; padding: 5px 8px; font-size: 12px">
+          ↑ ファイル
+        </button>
+        <input id="slFile" type="file" accept=".json,application/json" style="display: none" />
+      </div>
+      <div class="hint">
+        選択中の地震の震源は、地図をクリックして設定できます（北緯-10〜70°・東経90〜180°）。「発生（秒後）」で時間差を付けられます。観測点ごとの震度は、全地震の揺れのうち最大のものを表示します。緊急地震速報は地震ごとに独立して発表します。
+      </div>
+
+      <details id="aftBox" class="aft">
+        <summary>
+          余震を自動生成<span id="aftCnt" style="font-weight: 400; color: var(--sub); margin-left: 6px"></span>
+        </summary>
+        <label>余震を作る地震</label>
+        <select id="aftParent"></select>
+        <div class="ar">
+          <div>
+            <label
+              title="Båthの法則: 最大余震は、本震よりおよそこの値だけ小さい（1年間の余震列での値。この期間に起きる分だけを作るので、実際の最大はもう少し小さくなります）"
+              >最大余震の目安（本震との差ΔM）</label
+            ><input id="aftDM" type="number" min="0" max="4" step="0.1" value="1.2" />
+          </div>
+          <div><label>最小M</label><input id="aftMmin" type="number" min="0" max="9" step="0.1" value="3.0" /></div>
+        </div>
+        <div class="ar">
+          <div><label>期間（本震から○分）</label><input id="aftMin" type="number" min="1" step="1" value="60" /></div>
+          <div>
+            <label>上限（件）</label
+            ><input id="aftMax" type="number" min="1" max="{{ aft_max }}" step="1" value="{{ aft_max }}" />
+          </div>
+        </div>
+        <details style="margin-top: 6px">
+          <summary style="font-size: 11.5px; color: var(--sub); font-weight: 400; cursor: pointer">
+            詳細（大森・宇津則 p・c／GR則 b／乱数）
+          </summary>
+          <div class="ar">
+            <div>
+              <label title="大森・宇津則 n(t)=K/(t+c)^p の p（大きいほど早く減る）">p</label
+              ><input id="aftP" type="number" min="0.3" max="2" step="0.05" value="1.0" />
+            </div>
+            <div>
+              <label title="大森・宇津則の c（分）。小さいほど直後に集中する">c（分）</label
+              ><input id="aftC" type="number" min="0.05" max="120" step="0.5" value="5" />
+            </div>
+            <div>
+              <label title="グーテンベルク・リヒター則の b値（大きいほど小さな余震が多い）">b</label
+              ><input id="aftB" type="number" min="0.3" max="2" step="0.05" value="1.0" />
+            </div>
+            <div><label>乱数シード</label><input id="aftSeed" type="number" step="1" value="1" /></div>
+          </div>
+        </details>
+        <div class="abtn">
+          <button id="aftGen" class="sec" type="button">余震を生成</button
+          ><button id="aftRoll" class="sec" type="button">別の乱数で生成</button>
+        </div>
+        <div class="abtn">
+          <button
+            id="aftClr"
+            class="sec"
+            type="button"
+            title="「余震を自動生成」で作った地震を、すべて削除します（手で足した地震は残ります）"
+          >
+            生成した余震を全削除
+          </button>
+        </div>
+        <label style="display: flex; gap: 6px; align-items: center; font-size: 12px; margin: 4px 0"
+          ><input
+            id="aftAuto"
+            type="checkbox"
+            style="width: auto"
+            title="再生中、各地震の発生に合わせて、上の設定で余震を自動で追加します（再生バーの「余震自動」でも切り替えられます）"
+          />自動余震（再生中、上の設定で余震を自動追加）</label
+        >
+        <div class="hint">
+          地震を1つ選んで「余震を生成」すると、余震が上の地震リストに並びます（同じ地震から作り直すと置き換え）。リストで、発生時刻やMを直したり、1件ずつ消したりできます。余震は、震度計算と同じ断層（海溝型の大地震は、海溝に沿った範囲）の中に出ます。本震の破壊が続く間（東北沖M9.0で約4分）は出しません。生成できる件数は1回につき最大{{
+          aft_max
+          }}件、M__LITE_MAG__以上の地震は合計__MAX_HEAVY__件までです。陸上で震度3未満の余震はEEWを出さず、震度1未満の余震は地震情報にも載りません。「自動余震」をONにすると、再生中に、各地震の余震を自動で足します（その地震から生成した余震がリストにあるときは対象外）。
+        </div>
+      </details>
+
+      <label style="display: flex; align-items: center; gap: 6px; margin-top: 10px"
+        >表示モード
+        <select id="appMode" style="width: auto; flex: 1">
+          <option value="monitor" selected>強震モニタ（EEW・津波・地震情報）</option>
+          <option value="sim">地震の再現のみ（揺れだけ）</option>
+        </select></label
+      >
+      <label style="display: flex; align-items: center; gap: 6px; margin-top: 10px"
+        >強震モニタの稼働時間
+        <select id="monHours" style="width: auto; flex: 1">
+          <option value="0">自動（津波・情報の終了まで）</option>
+          <option value="3" selected>3時間</option>
+          <option value="6">6時間</option>
+          <option value="12">12時間</option>
+          <option value="24">24時間</option>
+        </select></label
+      >
+      <div class="hint">
+        地震が収まったあとも、強震モニタは画面を消さずに動き続けます。地震のあとの静かな時間も、再生バーの「×」の速度で進みます。既定の「自動」では、地震のあと300秒までは×1、それ以降は×30で進みます（再生中に変えても反映されます）。
+      </div>
+      <div class="hint" id="appModeHint" style="display: none">
+        モードを変えたら、もう一度シミュレーションを実行してください。
+      </div>
+      <label style="display: flex; align-items: center; gap: 6px; margin-top: 10px"
+        >地図の塗りつぶし
+        <select id="fillMode" style="width: auto; flex: 1">
+          <option value="both" selected>警報対象＋予想震度</option>
+          <option value="pred">予想震度</option>
+          <option value="warn">警報対象範囲</option>
+          <option value="off">塗りつぶさない</option>
+        </select></label
+      >
+      <label style="display: flex; align-items: center; gap: 6px; margin-top: 6px"
+        ><input id="showObs" type="checkbox" style="width: auto" />
+        その時点で観測された最大震度を表示（各観測点の最大値を保持）</label
+      >
+      <label style="display: flex; align-items: center; gap: 6px; margin-top: 6px"
+        ><input id="muOn" type="checkbox" style="width: auto" />
+        震度計が未入電となる可能性（計測震度5.5以上の観測点が、震度が大きいほど高い確率で「未入電(5弱以上)」になる。確率は低め：6.5で約1割）</label
+      >
+      <div style="margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.12)">
+        <label style="display: flex; align-items: center; gap: 6px"
+          ><input id="sndOn" type="checkbox" checked style="width: auto" />
+          効果音（緊急地震速報・震度速報／地震情報・津波・最大震度の更新）</label
+        >
+        <label style="display: flex; align-items: center; gap: 6px; margin-top: 6px"
+          ><input id="spkOn" type="checkbox" checked style="width: auto" /> 読み上げ（ブラウザ標準の日本語音声）</label
+        >
+        <label style="display: flex; align-items: center; gap: 6px; margin-top: 6px"
+          >音量 <input id="sndVol" type="range" min="0" max="1" step="0.05" value="0.7" style="flex: 1; width: auto" />
+          <button id="sndTest" class="sec" style="width: auto; margin: 0; padding: 3px 8px; font-size: 12px">
+            テスト
+          </button></label
+        >
+        <div class="hint">
+          再生中に発表された情報だけ鳴ります（シーク・巻き戻し時は鳴りません）。ブラウザの仕様で、画面を一度操作するまでは音が出ない場合があります。
+        </div>
+      </div>
+      <label style="display: flex; align-items: center; gap: 6px; margin-top: 6px"
+        >海底震度計
+        <select id="seaMode" style="width: auto">
+          <option value="thin" selected>薄く表示（数字なし）</option>
+          <option value="off">非表示</option>
+          <option value="normal">通常表示</option>
+        </select></label
+      >
+      <div class="hint">
+        黄色の○＋＝EEW推定震源／✕＝設定した震源（番号は地震番号）／地図の塗り＝予想震度／赤＝警報対象範囲（上の設定で切替）
+      </div>
+
+      <h2>② 有名な地震・実際の地震を検索</h2>
+      <div id="qsBox">
+        <div class="qsLab">期間</div>
+        <div class="qsRow" id="qsPeriod">
+          <button class="qsChip" data-d="1" type="button">今日</button
+          ><button class="qsChip" data-d="7" type="button">1週間</button
+          ><button class="qsChip" data-d="30" type="button">1か月</button
+          ><button class="qsChip" data-d="365" type="button">1年</button
+          ><button class="qsChip" data-d="0" type="button">全期間</button>
+        </div>
+        <div class="qsRow">
+          <input id="qsFrom" type="date" class="qsIn" min="1919-01-01" style="flex: 1" /><span
+            style="align-self: center"
+            >〜</span
+          ><input id="qsTo" type="date" class="qsIn" min="1919-01-01" style="flex: 1" />
+        </div>
+        <div class="qsRow" style="align-items: center">
+          <input
+            id="qsYear"
+            type="number"
+            class="qsIn"
+            min="1919"
+            step="1"
+            inputmode="numeric"
+            placeholder="年だけで指定（例: 2011）"
+            style="flex: 1"
+          />
+        </div>
+        <div class="qsLab">有名な地震<small>タップで期間と条件をセットして検索 → 結果から選ぶ</small></div>
+        <div class="qsRow" id="qsFamous"></div>
+        <div class="qsLab">連続発生・広域の地震<small>複数の震源をまとめてセット（複数震源の使い方の例）</small></div>
+        <div class="qsRow" id="qsMulti"></div>
+        <div class="qsGrid">
+          <label
+            >最大震度<select id="qsInt" class="qsIn">
+              <option value="">指定なし</option>
+              <option value="1">震度1以上</option>
+              <option value="2">震度2以上</option>
+              <option value="3">震度3以上</option>
+              <option value="4">震度4以上</option>
+              <option value="5-">震度5弱以上</option>
+              <option value="5+">震度5強以上</option>
+              <option value="6-">震度6弱以上</option>
+              <option value="6+">震度6強以上</option>
+              <option value="7">震度7</option>
+            </select></label
+          >
+          <label
+            >マグニチュード<select id="qsMag" class="qsIn">
+              <option value="">指定なし</option>
+              <option value="3">M3以上</option>
+              <option value="4">M4以上</option>
+              <option value="5">M5以上</option>
+              <option value="6">M6以上</option>
+              <option value="7">M7以上</option>
+              <option value="8">M8以上</option>
+            </select></label
+          >
+          <label
+            >深さ<select id="qsDep" class="qsIn">
+              <option value="">指定なし</option>
+              <option value="-30">浅い（〜30km）</option>
+              <option value="30-100">中間（30〜100km）</option>
+              <option value="100-">深発（100km〜）</option>
+            </select></label
+          >
+          <label
+            >並べ替え<select id="qsSort" class="qsIn">
+              <option value="time">新しい順</option>
+              <option value="old">古い順</option>
+              <option value="mag">Mが大きい順</option>
+              <option value="int">震度が大きい順</option>
+              <option value="depth">深い順</option>
+            </select></label
+          >
+        </div>
+        <div class="qsLab">震央地名<small>スペース区切りで「どれか」に一致</small></div>
+        <div class="qsRow">
+          <input id="qsText" type="text" class="qsIn" placeholder="例: 能登　／　三重県 和歌山県" style="flex: 1" />
+        </div>
+        <div class="qsRow" style="align-items: center">
+          <button id="qsGo" class="primary" type="button" style="flex: 1; margin: 0; padding: 9px">
+            🔍 この条件で検索
+          </button>
+          <button
+            id="qsReset"
+            class="sec"
+            type="button"
+            style="width: auto; margin: 0; padding: 9px 12px; font-size: 12px"
+          >
+            解除
+          </button>
+        </div>
+        <div class="qsRow qsOpt">
+          <label style="display: flex; align-items: center; gap: 4px; font-size: 12px"
+            ><input id="qsAutoRun" type="checkbox" style="width: auto" />
+            地震をセットしたらすぐシミュレーション実行</label
+          >
+        </div>
+        <div class="qsRow" id="qsSum"></div>
+        <div id="qsMsg" class="hint"></div>
+        <div id="qsList"></div>
+      </div>
+
+      <button id="run" class="primary">► シミュレーション実行</button>
+      <div id="status"></div>
+
+      <div id="result" style="display: none">
+        <div id="srcinfo" class="hint"></div>
+        <h2 id="areasH">最終的な区域別最大震度（シミュレーション結果・上位）</h2>
+        <table id="areas"></table>
+      </div>
+
+      <div class="foot">
+        距離減衰式による簡易推定です。実際の強震モニタ（実観測波形）や気象庁の発表とは異なります。防災・避難判断には使用しないでください。<br />
+        参考作品:
+        「リアルタイム地震ビューアー」(kotoho7様作)。効果音・読み上げの場面構成を参考に、音はブラウザで新規に合成しています。<br />
+        海底観測点（data/seafloor.csv）は初期設定では薄く表示します（設定で非表示／通常表示に変更可）。区域別集計・警報対象・最大震度には含めません。<br />
+        本プロジェクトは JQuake
+        のような強震モニタ・地震津波情報等総合配信サイトの再現を目指しています。津波情報は簡易推定です。<br />
+        地図: Tiles © Esri
+      </div>
+    </div>
+
+    <div
+      id="audioAsk"
+      style="
+        position: fixed;
+        inset: 0;
+        z-index: 5000;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(0, 0, 0, 0.72);
+        padding: 16px;
+      "
+    >
+      <div
+        style="
+          max-width: 420px;
+          width: 100%;
+          background: #1b2231;
+          color: #e8edf7;
+          border: 1px solid rgba(255, 255, 255, 0.18);
+          border-radius: 12px;
+          padding: 18px 18px 16px;
+          box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+          font-size: 14px;
+          line-height: 1.6;
+        "
+      >
+        <div style="font-size: 16px; font-weight: 700; margin-bottom: 8px">効果音・読み上げを使いますか？</div>
+        <div>地震情報の発表に合わせて、効果音と日本語の読み上げが流れます。</div>
+        <ul style="margin: 8px 0 10px; padding-left: 20px; color: #c4cde0; font-size: 13px">
+          <li>緊急地震速報や津波警報の音は<b>大きく鳴ることがあります</b>。周囲や音量にご注意ください。</li>
+          <li>読み上げはシミュレーションの内容です。<b>実際の防災・避難判断には使用しないでください</b>。</li>
+          <li>音が出ない場合は、画面を一度タップしてください。</li>
+          <li>選択は、設定パネルからいつでも変更できます。</li>
+        </ul>
+        <div style="display: flex; gap: 8px">
+          <button
+            id="askOn"
+            style="
+              flex: 1;
+              padding: 9px 6px;
+              font-size: 14px;
+              font-weight: 700;
+              border: 0;
+              border-radius: 8px;
+              background: #2f7cf6;
+              color: #fff;
+              cursor: pointer;
+            "
+          >
+            音声あり
+          </button>
+          <button
+            id="askOff"
+            style="
+              flex: 1;
+              padding: 9px 6px;
+              font-size: 14px;
+              font-weight: 700;
+              border: 1px solid rgba(255, 255, 255, 0.3);
+              border-radius: 8px;
+              background: transparent;
+              color: #e8edf7;
+              cursor: pointer;
+            "
+          >
+            音声なし
+          </button>
+        </div>
+      </div>
+    </div>
+    <div
+      id="audioHint"
+      style="
+        display: none;
+        position: fixed;
+        z-index: 4000;
+        top: 96px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: #2f7cf6;
+        color: #fff;
+        font-size: 13px;
+        font-weight: 700;
+        padding: 8px 14px;
+        border-radius: 20px;
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+        cursor: pointer;
+        max-width: 90%;
+        text-align: center;
+      "
+    >
+      効果音がオフです。ここをタップして有効にする
+    </div>
+    <div id="tabbar">
+      <button id="tabMon" class="on">強震モニタ</button>
+      <button id="tabTsu">津波</button>
+      <button id="tabInfo">地震情報<span class="badge" id="tabBadge">0</span></button>
+    </div>
+
+    <div id="infoView">
+      <div id="infoHead">
+        <span class="it">震度速報・地震情報</span>
+        <button id="iRun" class="sec" style="width: auto; margin: 0; padding: 6px 12px">► シミュレーション実行</button>
+        <button id="iRestart" title="最初に戻る（リセット）" style="white-space: nowrap">↺ 最初から</button>
+        <button id="iPlay" title="再生/一時停止">►</button>
+        <span id="iTime">—</span>
+        <label><input id="infoAuto" type="checkbox" checked />更新時に自動で切り替え（強震モニタ表示中）</label>
+      </div>
+      <div id="infoMain">
+        <div id="infoMapCol">
+          <div id="imap"></div>
+          <div id="imCap"></div>
+          <div id="imLegend"></div>
+        </div>
+        <div id="infoBody">
+          <div id="iTop">
+            <div id="iSum"></div>
+            <div id="iList"></div>
+          </div>
+          <div id="iDetail"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="tsuView">
+      <div id="tsuHead">
+        <span class="it">津波警報・注意報・津波情報</span>
+        <button id="tRun" class="sec" style="width: auto; margin: 0; padding: 6px 12px">► シミュレーション実行</button>
+        <button id="tRestart" title="最初に戻る（リセット）" style="white-space: nowrap">↺ 最初から</button>
+        <button id="tPlay" title="再生/一時停止">►</button>
+        <span id="tTime">—</span>
+      </div>
+      <div id="tsuMain">
+        <div id="tsuMapCol">
+          <div id="tmap"></div>
+          <div id="tmLegend"></div>
+        </div>
+        <div id="tsuBody">
+          <div id="tsuEmpty" class="iempty"></div>
+          <div id="tsucard" class="card tsucard tl0" style="display: none"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="hud">
+      <span><span class="lbl">経過</span><b id="hT">0.0</b> 秒</span>
+      <span><span class="lbl">P波</span><b id="hP">-</b> km</span>
+      <span><span class="lbl">S波</span><b id="hS">-</b> km</span>
+      <span><span class="lbl">現在の最大</span><b id="hM">-</b></span>
+    </div>
+
+    <div id="mxIco">
+      <div class="mk">最大震度</div>
+      <div class="mxb"></div>
+    </div>
+    <div id="rightcol">
+      <div id="obs" class="card">
+        <span class="ok">観測最大震度</span><span class="ov" id="obsV"></span><span class="oa" id="obsA"></span>
+      </div>
+      <div id="eewcards"></div>
+      <div id="rank" class="card">
+        <h3>リアルタイム震度ランキング（区域別）</h3>
+        <table id="rankTbl">
+          <tr>
+            <td style="color: var(--sub)">シミュレーション実行後に表示</td>
+          </tr>
+        </table>
+      </div>
+    </div>
+
+    <div id="simClk" title="クリックで時刻を変更">
+      <div id="clkT">--:--:--</div>
+      <div id="clkD"></div>
+      <div class="clkHint" id="clkHint">✎ タップして時刻を設定</div>
+      <div class="clkCtl">
+        <input type="datetime-local" step="1" id="clkIn" /><button id="clkNow" type="button">現在時刻</button
+        ><button id="clkClose" type="button">閉じる</button>
+      </div>
+    </div>
+    <div id="bar">
+      <div id="qLive">
+        <div class="ql-h">
+          <b>＋ 地震を追加</b>　<span class="ql-s"
+            >地図をタップ、または「地図の中心に追加」。再生中は、いまの3秒後に起きます</span
+          >
+        </div>
+        <div class="ql-r">
+          <label>M <input id="qlM" type="number" min="0" max="15" step="0.1" value="5.0" /></label
+          ><label>深さ <input id="qlD" type="number" min="0" max="699" step="5" value="10" /> km</label>
+        </div>
+        <div class="ql-b">
+          <button id="qlCenter" class="sec" type="button">地図の中心に追加</button
+          ><button id="qlClose" class="sec" type="button">閉じる</button>
+        </div>
+      </div>
+      <div id="ctl">
+        <button id="restart" title="最初に戻る（リセット）" style="min-width: auto; white-space: nowrap">
+          ↺ 最初から
+        </button>
+        <button
+          id="qLiveBar"
+          title="地図をタップして、地震を追加します（再生中は、いまの時刻の少し先に追加）"
+          style="min-width: auto; white-space: nowrap"
+        >
+          ＋地震
+        </button>
+        <button
+          id="aftAutoBar"
+          title="再生中、各地震の発生に合わせて余震を自動で追加する／しない"
+          style="min-width: auto; white-space: nowrap"
+        >
+          余震自動：OFF
+        </button>
+        <button id="play" title="再生/一時停止">►</button>
+        <input id="seek" type="range" min="0" max="0" step="1" value="0" disabled />
+        <span id="tlabel">0.0 s</span>
+        <select
+          id="speed"
+          title="再生速度（自動: 地震のあと300秒までは×1、それ以降は×30。固定の速度を選ぶと、いつでもその速度で進みます）"
+        >
+          <option value="auto" selected>自動</option>
+          <option value="0.5">×0.5</option>
+          <option value="1">×1</option>
+          <option value="2">×2</option>
+          <option value="5">×5</option>
+          <option value="10">×10</option>
+          <option value="30">×30</option>
+          <option value="60">×60</option>
+          <option value="300">×300</option>
+          <option value="1800">×1800</option>
+        </select>
+      </div>
+      <div id="legend">
+        <canvas id="lgc" width="600" height="12"></canvas>
+        <div id="ticks">
+          <span>-3</span><span>-2</span><span>-1</span><span>0</span><span>1</span><span>2</span><span>3</span
+          ><span>4</span><span>5</span><span>6</span><span>7</span>
+        </div>
+      </div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+      window.QUAKECAST = {{ config|tojson }};
+    </script>
+    <script src="{{ url_for('static', filename='js/colors.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/map.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/quakes.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/aftershocks.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/quake-sets.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/quake-search.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/stations.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/canvas.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/playback-state.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/area-polygons.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/render.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/eew-cards.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/tsunami.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/info-tab.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/tsunami-tab.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/audio.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/app-mode.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/run-controls.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/live-add.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/auto-aftershock.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/run.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/result-panel.js') }}"></script>
+  </body>
+</html>
