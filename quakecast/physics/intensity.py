@@ -111,10 +111,15 @@ P_ONSET_DROP = 1.5  # P波到達時の震度は、S波直前のP波震度より�
 # 揺れ終わりが不自然に唐突だった。この式だと、直後は速く（約1段階/10秒）、その後は次第にゆっくり落ち、
 # 大きい地震・遠い観測点・軟弱地盤ほど長く尾を引く。
 CODA_POWER = 1.0  # 幾何減衰の指数（実体波のコーダは約1。大きいほど序盤の落ち方が急）
-CODA_TAU0 = 40.0  # M6・震央距離0km・標準地盤での散乱減衰の時定数τ[秒]
+CODA_TAU0 = 40.0  # M6・震央距離0km・標準地盤での散乱減衰の時定数τ[秒]（日本のコーダQ=50〜200@1Hz → τ=Q/(πf)≒16〜64秒の中心付近）
 CODA_TAU_M = 0.25  # τ が M で 10^(CODA_TAU_M·(M−6)) 倍になる（M7で約1.8倍）
-CODA_TAU_MIN, CODA_TAU_MAX = 15.0, 90.0  # τ の下限・上限[秒]
-CODA_T0_MIN = 4.0  # t0 の下限[秒]（t0 ≒ 震動継続時間の半分）
+CODA_TAU_MIN, CODA_TAU_MAX = 15.0, 90.0  # τ の下限・上限[秒]（Q0≒50〜280に相当）
+CODA_T0_MIN = 4.0  # t0 の下限[秒]
+CODA_T0_RATIO = 0.5  # t0 = 震動継続時間 × この比（実測の裏付けは無い仮定値）
+CODA_HOLD_S = 70.0  # S波到達から減衰が始まるまで[秒]。強震モニタ系の表示で、各観測点の震度が下がり始めるのがS波の約70秒後と一致するという観測に基づく固定値（Mによらない）
+# 強震モニタのリアルタイム震度は「直近約1秒の波形」から出すため、最大の後は包絡線が滑らかに下がるのではなく、
+# 1秒ごとに±0.2〜0.3階級ほどちらつきながら下がっていく。減衰フェーズだけに、観測点×時刻で決まる再現可能なゆらぎを加える。
+CODA_JITTER = 0.0  # ゆらぎの最大振幅[震度]。0で滑らか（強震モニタにちらつきがあるという根拠は確認できなかったため無効）
 CODA_TAU_FAR = 0.6  # 震央距離300kmでτが何割延びるか（遠方ほど分散して長く続く）
 
 
@@ -155,15 +160,16 @@ def realtime_frames(m01, kyori, dep_p, tf, p_curve, s_curve, tatsu, mag=None):
     tdur = 10.0 ** (0.5 * float(mag) - 2.2) if mag is not None else 6.0
     t_rise = 2.0 + 0.3 * tdur + 0.03 * k2  # S波到達から最大震度に達するまで[秒]
     ks_t = (m01 - s0) / t_rise  # 立ち上がりの速さ[震度/秒]
-    t_hold = t_rise + 0.4 * tdur + 2.0  # S波到達から減衰が始まるまで[秒]
+    t_hold = np.maximum(CODA_HOLD_S, t_rise + 1.0)  # S波到達から減衰が始まるまで[秒]（最大は約70秒保持され、その後に下がる）
     # 減衰（コーダ）のパラメータ: τ（散乱減衰の時定数）は M・距離・地盤で変わる
     m_eff = float(mag) if mag is not None else 6.0
     soft = np.clip(((1.4 + (3.5 / 0.45) / 4.0) / (1.4 + (3.5 / bai) / 4.0)) ** 0.5, 0.7, 1.6)  # 軟弱地盤ほど長く揺れる（従来の傾向を維持）
     coda_tau = np.clip(CODA_TAU0 * 10.0 ** (CODA_TAU_M * (m_eff - 6.0)), CODA_TAU_MIN, CODA_TAU_MAX) * (1.0 + CODA_TAU_FAR * k2 / 300.0) * soft
-    coda_t0 = max(CODA_T0_MIN, 0.5 * tdur)
+    coda_t0 = max(CODA_T0_MIN, CODA_T0_RATIO * tdur)
     floor_thr = -3.3 + (1.0 + bai * 3.0) / 4.0
     floor_val = -3.6 + (1.0 + bai * 3.0) / 4.0
 
+    st_idx = np.arange(N_ST, dtype=np.float64)
     out = np.empty((len(tf), N_ST), dtype=np.float32)
     chunk = 100
     with np.errstate(invalid="ignore", over="ignore"):
@@ -184,6 +190,12 @@ def realtime_frames(m01, kyori, dep_p, tf, p_curve, s_curve, tatsu, mag=None):
             dec = 1.72 * (CODA_POWER * np.log10(1.0 + tpos / coda_t0) + 0.4343 * tpos / coda_tau[None, :])  # 時間に対して下に凸（序盤は速く、後半はゆっくり）
             dec = np.where(tt > 0, dec, 0.0)
             v_over = np.where(dec > 0, np.maximum(m01[None, :] - dec, -10.0), m01[None, :])
+            if CODA_JITTER > 0.0:
+                # 減衰フェーズのゆらぎ（観測点×1秒ごとに決まる擬似乱数。最初の数秒かけて振幅を立ち上げ、最終震度は超えない）
+                n = np.sin(st_idx[None, :] * 12.9898 + np.floor(tf[a:b, None]) * 78.233) * 43758.5453
+                n = (n - np.floor(n) - 0.5) * 2.0  # -1..1
+                amp = CODA_JITTER * np.clip(tpos / 5.0, 0.0, 1.0) * (v_over > -2.5)
+                v_over = np.minimum(v_over + amp * n, m01[None, :])
             v = np.where(over, v_over, v)
 
             v = np.where(floor_thr[None, :] > v, floor_val[None, :], v)
