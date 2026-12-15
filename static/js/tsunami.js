@@ -109,40 +109,102 @@ function sToT(s) {
   if (s <= 1000) return (s / 1000) * sim.tSeis;
   return sim.tSeis + ((s - 1000) / 1000) * (sim.tEnd - sim.tSeis);
 }
+/* 津波情報の「発表の流れ」: 全地震の津波情報を発表時刻順に並べ、全地震を合わせた現在の発表内容（予報区ごとの最高階級）が
+   変わった発表だけを1件として数える。発表中に起きた小さな地震の津波情報（「津波の心配なし」や、すでに発表中の内容を
+   変えない続報）は、発表の数にも履歴にも入れない（毎回「更新」にならないようにする）。 */
+function tsuMergeAreas(cur) {
+  const m = new Map();
+  cur.forEach((areas) =>
+    areas.forEach((a) => {
+      const e = m.get(a.i);
+      if (!e) m.set(a.i, { i: a.i, lv: a.lv, hl: a.hl, ts: a.ts, imm: a.imm });
+      else {
+        if (a.lv > e.lv) {
+          e.lv = a.lv;
+          e.hl = a.hl;
+        }
+        if (a.ts < e.ts) e.ts = a.ts;
+        e.imm = e.imm || a.imm;
+      }
+    })
+  );
+  return Array.from(m.values()).sort((p, q) => q.lv - p.lv || p.ts - q.ts);
+}
+function tsuTimeline() {
+  let nr = 0;
+  sim.quakes.forEach((qk) => {
+    if (qk.tsu) nr += qk.tsu.reports.length;
+  });
+  const key = sim.quakes.length + ':' + nr;
+  if (sim._tsuTl && sim._tsuTl.key === key) return sim._tsuTl.ev;
+  const all = [];
+  sim.quakes.forEach((qk, qi) => {
+    if (qk.tsu) qk.tsu.reports.forEach((r) => all.push({ r: r, qi: qi }));
+  });
+  all.sort((p, q) => p.r.t - q.r.t || p.qi - q.qi);
+  const cur = new Map(),
+    ev = [];
+  let prev = [],
+    prevSig = '',
+    lastKind = null;
+  for (const x of all) {
+    const r = x.r;
+    cur.set(x.qi, r.areas);
+    if (r.kind === 'none') {
+      if (prev.length || lastKind === 'none') continue; // 津波の発表中、または直前も「心配なし」なら、数えない
+      ev.push({ t: r.t, kind: 'none', text: r.text, mag: r.mag, giant: false, qi: x.qi, no: ev.length + 1, top: 0, areas: [] });
+      lastKind = 'none';
+      continue;
+    }
+    const now = tsuMergeAreas(cur),
+      sig = now.map((e) => e.i + ':' + e.lv + ':' + e.hl).join(',');
+    if (sig === prevSig) continue; // 全体の発表内容が変わらない（小さな地震の続報など）
+    const top = now.reduce((a, e) => Math.max(a, e.lv), 0),
+      pm = new Map(prev.map((e) => [e.i, e.lv])),
+      raised = now.some((e) => !pm.has(e.i) || e.lv > pm.get(e.i));
+    let kind, text;
+    if (!prev.length) {
+      kind = 'issue';
+      text = TSU_MSG[top];
+    } else if (!now.length) {
+      kind = 'cancel';
+    } else if (raised) {
+      kind = 'update';
+      text = TSU_MSG[top];
+    } else kind = 'switch';
+    if (kind === 'switch' || kind === 'cancel') {
+      const nm = new Map(now.map((e) => [e.i, e.lv])),
+        pairs = new Set();
+      prev.forEach((e) => {
+        const nl = nm.get(e.i) || 0;
+        if (nl < e.lv) pairs.add(e.lv + '>' + nl);
+      });
+      text = Array.from(pairs)
+        .map((s) => s.split('>').map(Number))
+        .sort((p, q) => q[0] - p[0])
+        .map((o) => TSU_LV[o[0]] + (o[1] ? 'を' + TSU_LV[o[1]] + 'に切り替えます。' : 'を解除します。'))
+        .join('');
+    }
+    ev.push({ t: r.t, kind: kind, text: text, mag: r.mag, giant: !!r.giant, qi: x.qi, no: ev.length + 1, top: top, areas: now });
+    prev = now;
+    prevSig = sig;
+    lastKind = kind;
+  }
+  sim._tsuTl = { key: key, ev: ev };
+  return ev;
+}
 function tsuState(t) {
-  // 報の番号は地震ごとに1から振られているため、複数の地震があると「第1報」の表示が
-  // 更新されない。全地震の報を発表時刻順に通し番号(gno)で数え直し、最新の報を last とする。
-  const list = new Map(),
-    obs = new Map();
-  let last = null,
-    any = false,
-    gno = 0;
+  // 報の通し番号・最新の報・現在の発表内容は tsuTimeline（全地震を合わせた発表の流れ）から求める
+  const obs = new Map();
+  let any = false;
+  const hist = tsuTimeline().filter((e) => e.t <= t),
+    last = hist.length ? hist[hist.length - 1] : null,
+    gno = hist.length;
   for (let qi = 0; qi < sim.quakes.length; qi++) {
     const qk = sim.quakes[qi];
     const T = qk.tsu;
     if (!T || !T.reports.length) continue;
     any = true;
-    let cur = null;
-    for (const r of T.reports) {
-      if (r.t > t) break;
-      cur = r;
-      gno++;
-      if (!last || r.t >= last.t) last = Object.assign({}, r, { qi: qi });
-    }
-    if (cur) {
-      for (const a of cur.areas) {
-        const e = list.get(a.i);
-        if (!e) list.set(a.i, { i: a.i, lv: a.lv, hl: a.hl, ts: a.ts, imm: a.imm });
-        else {
-          if (a.lv > e.lv) {
-            e.lv = a.lv;
-            e.hl = a.hl;
-          }
-          if (a.ts < e.ts) e.ts = a.ts;
-          e.imm = e.imm || a.imm;
-        }
-      }
-    }
     for (const o of T.obs) {
       if (t < o.m[0][0]) continue;
       let e = obs.get(o.a);
@@ -170,9 +232,8 @@ function tsuState(t) {
       if (t >= o.pk) e.fin = true;
     }
   }
-  const arr = Array.from(list.values());
-  arr.sort((p, q) => q.lv - p.lv || p.ts - q.ts);
-  return { list: arr, obs, last, any, gno };
+  const arr = last ? last.areas : [];
+  return { list: arr, obs, last, any, gno, hist };
 }
 /* ---------- 津波予報区の海岸線（data/tsunami_areas.geojson があるときだけ使用） ----------
    予報区名で TSU_AREAS と突き合わせ、海岸線に沿って色を付ける。
@@ -370,6 +431,32 @@ function updateTsu(ts, st) {
       txt +
       '</div>';
   } else h += '<div class="tx" style="color:#93a0b8">地震発生から約3分で第1報を発表します</div>';
+  // 現在の発表状況: 階級ごとの予報区
+  {
+    const by = {};
+    st.list.forEach((e) => (by[e.lv] = by[e.lv] || []).push(sim.tsuAreas[e.i][0]));
+    const lvs = Object.keys(by)
+      .map(Number)
+      .sort((p, q) => q - p);
+    h += '<div class="tsum"><div class="tsh0">現在の発表状況</div>';
+    if (!lvs.length)
+      h += '<div class="tsr" style="color:#93a0b8">発表中の津波警報・注意報・津波予報はありません。</div>';
+    lvs.forEach((l) => {
+      h +=
+        '<div class="tsr"><span class="chip" style="background:' +
+        TSU_COL[l] +
+        ';color:' +
+        (l === 2 ? '#111' : '#fff') +
+        '">' +
+        TSU_LV[l] +
+        '</span><span class="tsn">' +
+        by[l].length +
+        '区域：' +
+        by[l].map(escH).join('、') +
+        '</span></div>';
+    });
+    h += '</div>';
+  }
   if (st.list.length) {
     h +=
       '<div class="tw"><table><tr style="color:#93a0b8"><td>予報区</td><td></td><td>予想高さ</td><td>到達予想</td><td>観測</td></tr>';
@@ -410,6 +497,54 @@ function updateTsu(ts, st) {
         '</td></tr>';
     }
     h += '</table></div>';
+  }
+  // 発表の履歴（新しい順）。全地震を合わせた発表内容が変わった発表だけを載せる
+  if (st.hist.length) {
+    const KL = { issue: '発表', update: '更新', switch: '切替', cancel: '解除', none: '津波の心配なし' };
+    h += '<div class="tsh"><div class="tsh0">発表の履歴（' + st.hist.length + '件・新しい順）</div>';
+    st.hist
+      .map((e) => e)
+      .reverse()
+      .forEach((e) => {
+        const by = {};
+        e.areas.forEach((a) => (by[a.lv] = by[a.lv] || []).push(sim.tsuAreas[a.i][0]));
+        const lvs = Object.keys(by)
+          .map(Number)
+          .sort((p, q) => q - p);
+        const lab = e.kind === 'issue' || e.kind === 'update' ? TSU_LV[e.top] + KL[e.kind] : KL[e.kind];
+        h +=
+          '<div class="tsi" data-t="' +
+          e.t +
+          '" title="クリックでこの発表の時刻へ移動"><div class="tsih"><b style="color:' +
+          (e.top ? TSU_COL[e.top] : '#e6ebf5') +
+          '">' +
+          lab +
+          '</b><span class="tm">第' +
+          e.no +
+          '報</span><span class="tm">' +
+          (e.giant ? 'M8以上の巨大地震' : 'M' + e.mag.toFixed(1)) +
+          '</span><span class="tt2">' +
+          clk(e.t) +
+          ' 発表</span></div><div class="tx">' +
+          ((e.kind === 'issue' || e.kind === 'update') && e.top ? TSU_MSG[e.top] : e.text) +
+          '</div>' +
+          lvs
+            .map(
+              (l) =>
+                '<div class="tsr"><span class="chip" style="background:' +
+                TSU_COL[l] +
+                ';color:' +
+                (l === 2 ? '#111' : '#fff') +
+                '">' +
+                TSU_LV[l] +
+                '</span><span class="tsn">' +
+                by[l].map(escH).join('、') +
+                '</span></div>'
+            )
+            .join('') +
+          '</div>';
+      });
+    h += '</div>';
   }
   eewSet(box, h);
 }

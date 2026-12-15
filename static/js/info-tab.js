@@ -35,18 +35,43 @@ let imap = null,
 let isel = 'all',
   isort = 'new',
   ifilt = 0,
+  iaft = 'all',
+  imag = 0,
   iSimRef = null,
   imRefit = false,
   infoVis = null;
 const QC = (gi) => QCOL[gi % QCOL.length];
-try {
-  if (localStorage.getItem('infoAuto') === '0') $('infoAuto').checked = false;
-} catch (_) {}
-$('infoAuto').addEventListener('change', () => {
+['infoAuto', 'tsuAuto'].forEach((id) => {
   try {
-    localStorage.setItem('infoAuto', $('infoAuto').checked ? '1' : '0');
+    if (localStorage.getItem(id) === '0') $(id).checked = false;
   } catch (_) {}
+  $(id).addEventListener('change', () => {
+    try {
+      localStorage.setItem(id, $(id).checked ? '1' : '0');
+    } catch (_) {}
+  });
 });
+// 自動で切り替えてから戻るまでの秒数（0 = 戻らない）。地震情報・津波タブの両方の選択欄を同期して保存する
+function autoSecs() {
+  const v = parseInt($('autoSecI').value);
+  return isNaN(v) ? 5 : v;
+}
+(() => {
+  let v = '5';
+  try {
+    v = localStorage.getItem('autoSec') || '5';
+  } catch (_) {}
+  ['autoSecI', 'autoSecT'].forEach((id) => {
+    $(id).value = v;
+    if ($(id).value !== v) $(id).value = '5';
+    $(id).addEventListener('change', () => {
+      ['autoSecI', 'autoSecT'].forEach((o) => ($(o).value = $(id).value));
+      try {
+        localStorage.setItem('autoSec', $(id).value);
+      } catch (_) {}
+    });
+  });
+})();
 function renderBadge() {
   const b = $('tabBadge');
   b.textContent = infoUnread;
@@ -122,23 +147,60 @@ function ensureInfoMap() {
           .bringToBack();
       })
       .catch(() => {});
-    let lg = '<span>震度</span>';
-    for (let c = 1; c <= 9; c++) lg += chipHtml2(c);
-    $('imLegend').innerHTML = lg;
+    buildInfoLegend();
   }
   setTimeout(() => {
     imap.invalidateSize();
     drawInfoMap();
   }, 0);
 }
+function buildInfoLegend() {
+  let lg = '<span>震度</span>';
+  for (let c = 1; c <= 9; c++) lg += chipHtmlMap(c);
+  $('imLegend').innerHTML = lg;
+}
+// 色覚配慮の配色（地震情報タブの地図・一覧・凡例）
+(() => {
+  try {
+    if (localStorage.getItem('infoCB') === '1') {
+      $('infoCB').checked = true;
+      setInfoPalette(true);
+    }
+  } catch (_) {}
+  $('infoCB').addEventListener('change', () => {
+    setInfoPalette($('infoCB').checked);
+    try {
+      localStorage.setItem('infoCB', $('infoCB').checked ? '1' : '0');
+    } catch (_) {}
+    if ($('imLegend')) buildInfoLegend();
+    infoSig = ''; // 地図・一覧を描き直す
+    lastInfo = -1e9;
+    if (sim && sim.info) {
+      if (typeof drawInfoMap === 'function' && imap) drawInfoMap();
+      if (imState && infoVis) renderInfoBody(null);
+    }
+  });
+})();
 function chipHtml2(c) {
   return (
     '<span class="chip" style="background:' +
-    clsColor(c) +
+    infoColor(c) +
     ';color:' +
     (c === 2 || c === 3 ? '#111' : '#fff') +
     '">' +
     CLASS_LABEL[c] +
+    '</span>'
+  );
+}
+// 地図の凡例用（地図上の表記: 5-, 5+, 6-, 6+）
+function chipHtmlMap(c) {
+  return (
+    '<span class="chip" style="background:' +
+    infoColor(c) +
+    ';color:' +
+    (c === 2 || c === 3 ? '#111' : '#fff') +
+    '">' +
+    NUM_LABEL[c] +
     '</span>'
   );
 }
@@ -262,11 +324,12 @@ function drawInfoMap() {
         className: '',
         html:
           '<div class="imk" style="background:' +
-          clsColor(o.c) +
+          infoColor(o.c) +
+          (o.c === 9 ? ';box-shadow:0 0 0 2px #fff' : '') +
           ';color:' +
           (o.c === 2 || o.c === 3 ? '#111' : '#fff') +
           '">' +
-          CLASS_LABEL[o.c] +
+          NUM_LABEL[o.c] +
           '</div>',
         iconSize: [24, 24],
         iconAnchor: [12, 12]
@@ -275,7 +338,7 @@ function drawInfoMap() {
         .bindTooltip(
           escH(nm) +
             '　震度' +
-            CLASS_LABEL[o.c] +
+            NUM_LABEL[o.c] +
             (single || st.per.filter((x) => x).length < 2 ? '' : '（地震' + (o.gi + 1) + '）')
         )
         .addTo(imLayer);
@@ -318,18 +381,18 @@ function drawInfoMap() {
       '">' +
       (isel + 1) +
       '</span><b>この地震の震度分布</b>' +
-      (x.mxc ? chipHtml(x.mxc) : '') +
+      (x.mxc ? mapChip(x.mxc) : '') +
       '<span class="sub">' +
       (x.mm ? escH(x.mm.epi) + '　' + magTxt(x.mm) : '') +
       '</span>';
   } else if (multi) {
     cap.innerHTML =
       '<span class="no all">全体</span><b>全地震の最大震度分布</b>' +
-      (st.mxAll ? chipHtml(st.mxAll) : '') +
+      (st.mxAll ? mapChip(st.mxAll) : '') +
       '<span class="sub">' +
       st.per.filter((x) => x).length +
       '件の地震</span>';
-  } else cap.innerHTML = '<b>震度分布</b>' + (st.mxAll ? chipHtml(st.mxAll) : '');
+  } else cap.innerHTML = '<b>震度分布</b>' + (st.mxAll ? mapChip(st.mxAll) : '');
   cap.style.display = 'flex';
   if ((!imFitted || imRefit) && pts.length) {
     imFitted = true;
@@ -349,21 +412,22 @@ function selectInfo(k) {
 $('tabMon').onclick = () => showTab('mon', false);
 $('tabInfo').onclick = () => showTab('info', false);
 $('tabTsu').onclick = () => showTab('tsu', false);
-// 情報が更新されたら、強震モニタ表示中なら数秒だけ地震情報タブへ切り替えて元に戻す
-function autoSwitch() {
-  if (!$('infoAuto').checked) return;
-  if (curTab === 'tsu') return; // 津波タブを見ているときは切り替えない
-  if (curTab === 'info' && autoRet == null) return; // 手動で情報タブを見ているときは切り替えない
-  if (curTab === 'mon') {
-    autoRet = 'mon';
-    showTab('info', true);
-  }
+// 情報が更新されたら、強震モニタ表示中なら数秒だけ該当タブ（地震情報 'info' / 津波 'tsu'）へ切り替えて元に戻す。
+// 切り替え中に別の種類の更新があれば、そちらのタブへ移る。手動で見ているタブは動かさない。
+function autoSwitch(target) {
+  target = target || 'info';
+  if (!$(target === 'tsu' ? 'tsuAuto' : 'infoAuto').checked) return;
+  if (curTab !== 'mon' && autoRet == null) return; // 手動で開いているタブは切り替えない
+  if (curTab === 'mon') autoRet = 'mon';
+  if (curTab !== target) showTab(target, true);
   clearTimeout(autoTimer); // 続けて更新があれば、戻るのを延ばす
+  const sec = autoSecs();
+  if (!sec) return; // 「戻らない」
   autoTimer = setTimeout(() => {
     if (autoRet) {
       const r = autoRet;
       autoRet = null;
       showTab(r, true);
     }
-  }, 5000);
+  }, sec * 1000);
 }

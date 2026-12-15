@@ -739,8 +739,8 @@ function audioCollect(t0, t1) {
     st.list.forEach((e) => {
       if (e.lv > top) top = e.lv;
     });
-    tq.forEach((qk) =>
-      qk.tsu.reports.forEach((r) => {
+    tsuTimeline().forEach((r) => {
+      {
         if (r.t <= t0 || r.t > t1) return;
         if (r.kind === 'none')
           ev.push({ s: 'cancel', p: 45, k: true, x: String(r.text || '').replace(/<[^>]*>/g, '') });
@@ -755,8 +755,8 @@ function audioCollect(t0, t1) {
             x: (issue ? TSU_MSG[top] : TSU_LV[top] + 'の内容が更新されました。') + aTsuTxt(st, top)
           });
         } else ev.push({ s: 'tsuInfo', p: 40, k: true, x: String(r.text || '').replace(/<[^>]*>/g, '') });
-      })
-    );
+      }
+    }); // 発表中に起きた小さな地震の津波情報は、tsuTimeline で除かれているので読み上げない
     const nobs = [];
     let lvUp = false; // 観測が更新された予報区を集めて、1回の読み上げにまとめる（階級が上がったときだけ効果音）
     st.obs.forEach((o, a) => {
@@ -956,6 +956,7 @@ function tick(ts) {
     uiDirty = false;
   }
   updateInfo(ts);
+  tsuWatch(ts);
   tsuTabUpdate(ts, false);
   audioStep(ts);
   requestAnimationFrame(tick);

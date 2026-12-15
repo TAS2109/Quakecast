@@ -187,14 +187,13 @@ function infoCutT(qk) {
     if (c && c.info === info && c.t0 === t0) v = c.v;
     else {
       for (const g of info.groups) {
-        // 地震情報の震源・Mは丸めた値（緯度経度は小数第2位、Mは第1位）なので、丸め誤差ぶんの許容を持たせて照合する（余震は座標が丸まっていない）
+        // 地震情報の震源は、P波の到達時刻から推定した値（設定値から少しずれる）なので、許容を持たせて照合する（余震は座標が丸まっていない）。Mは観測から推定した値でユーザー設定とは異なるため照合に使わない
         if (
           !g.members.some(
             (m) =>
               Math.abs(m.delay - qk.delay) < 0.5 &&
-              Math.abs(m.lat - qk.lat) < 0.0051 &&
-              Math.abs(m.lon - qk.lon) < 0.0051 &&
-              Math.abs(m.mag - qk.mag) < 0.051
+              Math.abs(m.lat - qk.lat) < 0.15 &&
+              Math.abs(m.lon - qk.lon) < 0.15
           )
         )
           continue;

@@ -143,6 +143,23 @@ function tsuTabUpdate(ts, force) {
     drawTsuMap(st);
   }
 }
+// 津波情報が更新されたら、強震モニタ表示中なら数秒だけ津波タブへ切り替える（「津波の心配なし」だけの発表では切り替えない）
+let tsuRef = null,
+  tsuCnt = 0;
+function tsuWatch(ts) {
+  if (!sim || !sim.quakes) {
+    tsuRef = null;
+    tsuCnt = 0;
+    return;
+  }
+  if (tsuRef !== sim) {
+    tsuRef = sim;
+    tsuCnt = 0;
+  }
+  const n = tsuTimeline().filter((e) => e.t <= tcur && e.kind !== 'none').length;
+  if (n > tsuCnt && playing && ts - seekStamp > 800) autoSwitch('tsu');
+  tsuCnt = n;
+}
 $('tRun').onclick = () => $('runFab').click();
 $('tPlay').onclick = () => $('play').click();
 $('tRestart').onclick = () => $('restart').click();
@@ -159,11 +176,23 @@ const escH = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&l
 function chipHtml(c) {
   return (
     '<span class="chip" style="background:' +
-    clsColor(c) +
+    infoColor(c) +
     ';color:' +
     (c === 2 || c === 3 ? '#111' : '#fff') +
     '">震度' +
     CLASS_LABEL[c] +
+    '</span>'
+  );
+}
+// 地震情報タブの「地図上」の表示だけは、5弱→5-、5強→5+ のように短い表記にする
+function mapChip(c) {
+  return (
+    '<span class="chip" style="background:' +
+    infoColor(c) +
+    ';color:' +
+    (c === 2 || c === 3 ? '#111' : '#fff') +
+    '">震度' +
+    NUM_LABEL[c] +
     '</span>'
   );
 }
@@ -494,14 +523,22 @@ function renderInfoBody(prev) {
   // ---- 一覧 ----
   if (multi) {
     $('iTop').style.display = 'flex';
-    const rows = vg.filter((i) => st.per[i].mxc >= ifilt || i === isel);
+    const rows = vg.filter(
+      (i) =>
+        i === isel ||
+        (st.per[i].mxc >= ifilt &&
+          (iaft === 'all' || (iaft === 'aft') === !!gs[i].aft) &&
+          (!imag || (st.per[i].mm && st.per[i].mm.mag >= imag)))
+    );
     rows.sort(
       isort === 'mx' ? (a, b) => st.per[b].mxc - st.per[a].mxc || gs[b].t0 - gs[a].t0 : (a, b) => gs[b].t0 - gs[a].t0
     );
     $('iSum').innerHTML =
       '<span>発表済みの地震</span><b>' +
       vg.length +
-      '</b><span>件</span>' +
+      '</b><span>件' +
+      (rows.length < vg.length ? '（表示' + rows.length + '件）' : '') +
+      '</span>' +
       '<span class="sp"></span>' +
       '<select id="iSort" title="並べ替え"><option value="new"' +
       (isort === 'new' ? ' selected' : '') +
@@ -518,7 +555,34 @@ function renderInfoBody(prev) {
       ]
         .map((o) => '<option value="' + o[0] + '"' + (ifilt === o[0] ? ' selected' : '') + '>' + o[1] + '</option>')
         .join('') +
+      '</select>' +
+      '<select id="iAft" title="余震の表示">' +
+      [
+        ['all', '本震・余震'],
+        ['main', '余震を除く'],
+        ['aft', '余震のみ']
+      ]
+        .map((o) => '<option value="' + o[0] + '"' + (iaft === o[0] ? ' selected' : '') + '>' + o[1] + '</option>')
+        .join('') +
+      '</select>' +
+      '<select id="iMag" title="マグニチュードで絞り込み">' +
+      [
+        [0, 'M指定なし'],
+        [4, 'M4以上'],
+        [5, 'M5以上'],
+        [6, 'M6以上']
+      ]
+        .map((o) => '<option value="' + o[0] + '"' + (imag === o[0] ? ' selected' : '') + '>' + o[1] + '</option>')
+        .join('') +
       '</select>';
+    $('iAft').onchange = (e) => {
+      iaft = e.target.value;
+      renderInfoBody(null);
+    };
+    $('iMag').onchange = (e) => {
+      imag = parseFloat(e.target.value);
+      renderInfoBody(null);
+    };
     $('iSort').onchange = (e) => {
       isort = e.target.value;
       renderInfoBody(null);
@@ -557,6 +621,7 @@ function renderInfoBody(prev) {
           '頃　<b>' +
           (x.mm ? escH(x.mm.epi) : '震源を調査中') +
           '</b>' +
+          (G.aft ? '<span class="aftag">余震</span>' : '') +
           (x.mm ? '　' + magTxt(x.mm) : '') +
           '</div>' +
           '<div class="q2">' +
@@ -694,3 +759,16 @@ function updateInfo(ts) {
   infoPrev = vis.slice();
   drawInfoMap();
 }
+
+// 津波の発表の履歴をクリックすると、その発表の時刻へ移動する
+$('tsucard').addEventListener('click', (ev) => {
+  const it = ev.target.closest && ev.target.closest('.tsi[data-t]');
+  if (!it || !sim) return;
+  seekStamp = performance.now();
+  tcur = Math.min(parseFloat(it.dataset.t), limT());
+  $('seek').value = tToS(tcur);
+  $('tlabel').textContent = fmtT(tcur);
+  lastTsu = -1e9;
+  tsuSig = '';
+  tsuTabUpdate(performance.now(), true);
+});
