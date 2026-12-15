@@ -13,7 +13,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-TMP = tempfile.mkdtemp()
+TMP = os.environ.get("QC_UPLOAD_DIR") or tempfile.mkdtemp()  # conftest.py が先に決めていればそれを使う
 os.environ["QC_UPLOAD_DIR"] = TMP
 os.environ["QC_ADMIN_TOKEN"] = "secret"
 
