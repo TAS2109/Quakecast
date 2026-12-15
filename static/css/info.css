@@ -52,6 +52,9 @@
   flex-direction: column;
   gap: 12px;
 }
+#iDetail > * {
+  flex: none; /* 詳細のカードを縮めない（縮むと overflow:hidden のカード内が切れて、スクロールしても見えない） */
+}
 .iqr {
   display: flex;
   align-items: center;
@@ -239,4 +242,84 @@
   white-space: normal;
   overflow: visible;
   line-height: 1.3;
+}
+
+/* 津波タブ: 現在の発表状況・発表履歴 */
+.tsum,
+.tsh {
+  margin-top: 10px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.tsh0 {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--sub);
+  margin-bottom: 4px;
+}
+.tsr {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 3px 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.tsr .chip {
+  flex: none;
+  min-width: 64px;
+  text-align: center;
+}
+.tsr .tsn {
+  flex: 1;
+  min-width: 0;
+  color: #dfe6f3;
+}
+.tsi {
+  padding: 8px 0;
+  border-bottom: 1px solid #222b3b;
+}
+.tsi:last-child {
+  border-bottom: none;
+}
+.tsih {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.tsih .tm {
+  font-size: 11.5px;
+  color: var(--sub);
+}
+.tsih .tt2 {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+}
+.tsi .tx {
+  font-size: 12px;
+  color: #cfd8ea;
+  margin: 2px 0 4px;
+}
+.tsi[data-t] {
+  cursor: pointer;
+}
+.tsi[data-t]:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.aftag {
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 3px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #cfd8ea;
+  border: 1px solid #556079;
+}
+#iSum select + select {
+  margin-left: 4px;
 }
