@@ -7,7 +7,7 @@ import numpy as np
 from quakecast.eew.locate import EEW_S_MIN_KM, travel_curves
 from quakecast.geo import hubeny_km
 from quakecast.network.stations import ST_ARV, ST_DEP, ST_LAT, ST_LON
-from quakecast.physics.intensity import P_GAP_DIST, P_GAP_FAR, P_GAP_NEAR, P_ONSET_DROP, P_S_JUMP
+from quakecast.physics.intensity import final_intensity, P_GAP_DIST, P_GAP_FAR, P_GAP_NEAR, P_ONSET_DROP, P_S_JUMP
 from quakecast.physics.source_model import classify_source, effective_depth
 from quakecast.physics.travel_time import TG
 
@@ -171,6 +171,60 @@ def estimate_mag(avail, tp_n, lat_e, lon_e, dep_e, t0_e, t_data, rt, tau, rng, n
     mag = min(max(_mag_of_mw(mw), 2.0), 15.0)
     if mag > 9.3:  # 実在の地震の規模を超える推定は緩やかに頭打ち
         mag = 9.3 + 0.4 * math.tanh((mag - 9.3) / 0.4)
+    # P波・S波の立ち上がり直後の振幅だけでは、巨大地震（断層が長く、揺れの立ち上がりが遅い）の規模を過小評価し続ける
+    # （M9でも7.5止まり）。検知から時間がたち、各観測点の「ここまでの最大震度」が揃ってきたら、その観測も使う
+    # （地震情報のMと同じ推定）。推定が大きく上回るときだけ引き上げ、経過時間に応じた上限（下の msat）は引き続き掛ける。
+    if t_data >= EEW_OBS_MAG_FROM_S and mag >= 6.0:
+        mo = _obs_mag_cached(rt, lat_e, lon_e, dep_e, t_data)
+        if mo is not None and mo > mag + 0.3:
+            mag = mo - 0.1
     # 観測波形が短いうちは大地震の規模を過小評価する（経過時間とともに上限が上がる）
     msat = 6.2 + 0.95 * math.log2(1.0 + max(tau, 0.0) / 3.0)
     return min(mag, msat), mag > msat  # (推定M, 上限に頭打ち中=まだ規模が成長中か)
+
+
+EEW_OBS_MAG_FROM_S = 40.0  # 検知からこの秒数が過ぎたら、最大震度の観測からの推定も併用する（巨大地震の過小評価の補正）
+_OBS_CACHE = {}
+
+
+def _obs_mag_cached(rt, lat_e, lon_e, dep_e, t_data):
+    """estimate_mag_observed を、同じ震源・約5秒単位の時刻なら再利用する（報ごとに計算すると重いため）"""
+    key = (id(rt), rt.shape[0], round(lat_e, 1), round(lon_e, 1), round(dep_e), int(t_data // 5.0))
+    if key not in _OBS_CACHE:
+        if len(_OBS_CACHE) > 4000:
+            _OBS_CACHE.clear()
+        _OBS_CACHE[key] = estimate_mag_observed(rt, lat_e, lon_e, dep_e, t_data)
+    return _OBS_CACHE[key]
+
+
+def estimate_mag_observed(rt, lat_e, lon_e, dep_e, t_local, dt=1.0, n_use=60):
+    """各観測点で「発生から t_local 秒までに実際に観測した最大の震度」から、マグニチュードを推定する（地震情報用）。
+    ユーザーが設定したMは一切使わない（使うのは震源の位置・深さと、観測された震度だけ）。
+    震度の距離減衰式（震源断層の広がりも含む）を順方向に計算し、震源に近い観測点の「予測震度 − 観測震度」の中央値が
+    0になるMを二分法で求める。S波の立ち上がり中（大きな地震ほど長い）の観測点は規模を小さく見積もるため、
+    時刻が早いほど過小になり、観測が進むほど確定値に近づく（実際の速報値→確定値の動きに近い）。
+    rt: その地震だけの震度フレーム [F, N_ST]（発生時刻が0秒）。戻り値: M（揺れを観測した点が無ければ None）"""
+    f = min(max(int(round(t_local / dt)), 0), rt.shape[0] - 1)
+    with np.errstate(invalid="ignore"):
+        cm = np.nanmax(rt[: f + 1].astype(np.float64), axis=0)  # 各点の、その時点までの最大震度
+    bai = ((1.0 + ST_ARV) / 2.2) / 2.0
+    fthr = -3.3 + (1.0 + bai * 3.0) / 4.0  # 検出下限（これ以下は揺れていない）
+    for lim in (0.5, 0.0):  # 震度1相当以上の点を優先し、無ければ検出できた弱い点も使う
+        ok = np.isfinite(cm) & (cm >= lim) & (cm > fthr + 0.5)
+        if ok.any():
+            break
+    else:
+        return None
+    sel = np.where(ok)[0]
+    d = hubeny_km(lat_e, lon_e, ST_LAT[sel], ST_LON[sel])
+    sel = sel[np.argsort(d)[:n_use]]  # 震源に近い観測点ほど信号が強い
+    obs = np.minimum(cm[sel], 7.0)
+    lo, hi = 1.0, 9.6
+    for _ in range(18):
+        mid = 0.5 * (lo + hi)
+        pred = final_intensity(mid, dep_e, lat_e, lon_e, anomaly=False)[0][sel]
+        if float(np.median(pred - obs)) > 0.0:
+            hi = mid
+        else:
+            lo = mid
+    return float(0.5 * (lo + hi))
