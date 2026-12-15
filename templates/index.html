@@ -434,7 +434,8 @@
         <button id="iRestart" title="最初に戻る（リセット）" style="white-space: nowrap">↺ 最初から</button>
         <button id="iPlay" title="再生/一時停止">►</button>
         <span id="iTime">—</span>
-        <label><input id="infoAuto" type="checkbox" checked />更新時に自動で切り替え（強震モニタ表示中）</label>
+        <label title="地震情報タブの震度の色を、色の見分けやすい配色にします"><input id="infoCB" type="checkbox" />色覚配慮</label>
+        <label><input id="infoAuto" type="checkbox" checked />更新時に自動で切り替え（強震モニタ表示中）<select id="autoSecI" title="自動で切り替えてから戻るまでの時間"><option value="3">3秒</option><option value="5" selected>5秒</option><option value="10">10秒</option><option value="30">30秒</option><option value="0">戻らない</option></select></label>
       </div>
       <div id="infoMain">
         <div id="infoMapCol">
@@ -459,6 +460,7 @@
         <button id="tRestart" title="最初に戻る（リセット）" style="white-space: nowrap">↺ 最初から</button>
         <button id="tPlay" title="再生/一時停止">►</button>
         <span id="tTime">—</span>
+        <label><input id="tsuAuto" type="checkbox" checked />更新時に自動で切り替え（強震モニタ表示中）<select id="autoSecT" title="自動で切り替えてから戻るまでの時間"><option value="3">3秒</option><option value="5" selected>5秒</option><option value="10">10秒</option><option value="30">30秒</option><option value="0">戻らない</option></select></label>
       </div>
       <div id="tsuMain">
         <div id="tsuMapCol">
