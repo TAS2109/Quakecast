@@ -36,6 +36,7 @@ def clean_values(a, nd=1):
 
 
 #   ・ほぼ同時に起きた地震は一つの地震としてまとめて発表し、時間が離れた地震は別々に発表する。
+#       ただし余震（自動余震を含む）はまとめず、1件ずつ別の地震として発表する。
 #       発生時刻の間隔が INFO_GROUP_GAP 秒以内 かつ 震央間の距離が INFO_GROUP_DIST km 以内なら同じ地震
 #       （A→B→Cのように連鎖して判定。グループの最後の地震からの間隔で測る）
 #   ・発表する情報（気象庁の運用を簡略化。時刻は地震発生（グループ内の各地震の発生）からの経過）
@@ -69,8 +70,13 @@ def group_quakes(quakes):
     groups = []
     for i in order:
         q = quakes[i]
+        if q.get("aft"):  # 余震（自動余震を含む）は、近接していても1件ずつ別の地震として発表する（まとめない）
+            groups.append([i])
+            continue
         best = None
         for g in groups:
+            if quakes[g[0]].get("aft"):
+                continue  # 余震の組には、ほかの地震を足さない
             if q["delay"] - max(quakes[j]["delay"] for j in g) > INFO_GROUP_GAP:
                 continue
             d = min(float(planar_km(q["lat"], q["lon"], quakes[j]["lat"], quakes[j]["lon"])) for j in g)
@@ -97,9 +103,19 @@ def epicenter_name(lat, lon):
     return "日本の遠方"
 
 
-def build_info(quakes, groups, grp_rt, tsus, dt):
+MAG_NO_OBS = 3.0  # 揺れを観測した点がまったく無い地震（近接した大きな地震とまとめられた微小地震など）の表示用の仮の値
+
+
+def _obs_mag(mag_fn, i, t):
+    m = mag_fn(i, t)
+    return None if m is None else round(float(m), 1)
+
+
+def build_info(quakes, groups, grp_rt, tsus, dt, mag_fn, hypo_fn=None):
     """グループごとの情報発表タイムライン（全地震を通した時間軸[秒]）。
-    grp_rt[k]: グループkの (開始フレーム, 全観測点のリアルタイム震度フレーム[窓のみ])（グループ内の地震の最大値）"""
+    grp_rt[k]: グループkの (開始フレーム, 全観測点のリアルタイム震度フレーム[窓のみ])（グループ内の地震の最大値）
+    hypo_fn(i): 地震iの、P波の到達時刻から推定した震源 (緯度, 経度, 深さkm)（推定しない地震はNone）
+    mag_fn(i, t): 地震iの、発生からt秒までの観測震度から推定したM（推定できなければNone）。ユーザー設定のMは使わない"""
     la = ST_AREA[ST_LAND]
     nA = int(ST_AREA.max()) + 1
 
@@ -150,22 +166,33 @@ def build_info(quakes, groups, grp_rt, tsus, dt):
             rng = np.random.default_rng(
                 quake_seed(q, "info")
             )  # 地震ごとの乱数: 他の地震を足しても、この地震の発表内容は変わらない
-            m1 = round(min(max(q["mag"] + float(rng.normal(0, 0.3)), q["mag"] - 0.5), q["mag"] + 0.5), 1)  # 速報値
+            # マグニチュードは、ユーザーが設定したMではなく、観測された揺れ（各観測点の最大震度）から推定する。
+            #   速報値: 発生から約2分半までの観測 / 精査値（M8以上の巨大地震のみ）: 約10分まで / 確定値: すべての観測
+            #   （揺れを観測した点が無い場合だけ、より遅い時刻の観測を使う）
+            m_fin = _obs_mag(mag_fn, i, 1e9)
+            m1 = next((m for m in (_obs_mag(mag_fn, i, t_) for t_ in (150.0, 300.0, 600.0)) if m is not None), m_fin)
+            if m_fin is None:
+                m_fin = m1 if m1 is not None else MAG_NO_OBS
+            if m1 is None:
+                m1 = m_fin
+            m2 = _obs_mag(mag_fn, i, 600.0) if m_fin >= 8.0 else m_fin
+            # 震源の位置・深さも、設定値そのままではなく、観測点へのP波の到達時刻から推定した値を発表する
+            h_lat, h_lon, h_dep = (hypo_fn(i) if hypo_fn else None) or (q["lat"], q["lon"], q["depth"])
             members.append(
                 {
-                    "epi": epicenter_name(q["lat"], q["lon"]),
-                    "lat": round(q["lat"], 2),
-                    "lon": round(q["lon"], 2),
-                    "depth": int(round(q["depth"])),
-                    "depth1": int(round(q["depth"] / 10.0)) * 10,
-                    "mag": round(q["mag"], 1),
+                    "epi": epicenter_name(h_lat, h_lon),
+                    "lat": round(h_lat, 2),
+                    "lon": round(h_lon, 2),
+                    "depth": int(round(h_dep)),
+                    "depth1": int(round(h_dep / 10.0)) * 10,
+                    "mag": m_fin,
                     "mag1": m1,
                     "delay": q["delay"],
                 }
             )
             members[-1].update(
-                giant=bool(q["mag"] >= 8.0),  # M8以上: 当初は「M8以上の巨大地震と推定」、数十分後に更新
-                mag2=round(q["mag"] + float(rng.normal(0, 0.2)), 1),
+                giant=bool(m_fin >= 8.0),  # 観測から推定したMが8以上: 当初は「M8以上の巨大地震と推定」、数十分後に更新
+                mag2=m2 if m2 is not None else m_fin,
                 tg1=q["delay"] + 1500.0 + float(rng.integers(-120, 121)),
                 tg2=q["delay"] + 3300.0 + float(rng.integers(-180, 181)),
             )
@@ -274,5 +301,12 @@ def build_info(quakes, groups, grp_rt, tsus, dt):
         tsunami_align_none(tsus, g, rels)
         end = max(end, rels[-1]["t"])
         end0 = max(end0, max([r_["t"] for r_ in rels if r_["k"] != "genkou" and not r_.get("dtl")] or [0.0]))
-        out.append({"t0": t0g, "members": mem_at(1e9, len(members) - 1), "releases": rels})
+        out.append(
+            {
+                "t0": t0g,
+                "aft": bool(all(quakes[i].get("aft") for i in g)),  # 余震（自動余震を含む）だけの地震か
+                "members": mem_at(1e9, len(members) - 1),
+                "releases": rels,
+            }
+        )
     return {"groups": out, "end": round(end + 20.0, 1), "end0": round(end0 + 20.0, 1)}

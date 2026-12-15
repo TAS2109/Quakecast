@@ -7,7 +7,11 @@ from quakecast.network.stations import ST_LAND
 from quakecast.physics.intensity import final_intensity, realtime_frames
 from quakecast.physics.travel_time import sanitize_p_curve, sanitize_s_curve, wave_epicentral_km
 
+BIG_MAG_FULL_SPREAD = 6.5  # このM以上の地震は、揺れる点に限らず日本全域にS波が行き渡るまで続ける
+FADE_OUT_S = 25.0  # 最後に、揺れなしの状態へ戻すのに掛ける時間[秒]
+FAR_FIELD_P_S = 100.0  # 最初のP波が日本の陸上観測点に届くまでがこれより長い地震を、遠地地震として扱う
 TAIL_WEAK_S, TAIL_MID_S = 150.0, 360.0  # 揺れの尾を待つ上限[秒]（最大震度3未満 / 3.5〜4.5未満）。コーダ減衰が長くなったぶん以前(90/240)より延ばす
+TG_MAX_S = 1500.0  # 走時曲線を作る時間の上限[秒]（遠地地震で、日本の端まで波が届くまで進められるように、近似式の有効範囲600秒を超えて直線で延長する）
 CLEAR_CAP_S = 2400.0  # 強震モニタの表示を延ばす上限[秒]（全観測点が震度1未満に戻るまで）
 
 
@@ -17,11 +21,11 @@ def quake_core(lat0, lon0, mag, depth, dt=1.0, lite=False):
     m01, dist, dep_p, src = final_intensity(mag, depth, lat0, lon0)
 
     # 細かい時間軸でP/S波の到達距離曲線を作る（単調増加に整える）
-    tg = np.arange(0.0, 600.0 + 1e-9, 0.05)
+    tg = np.arange(0.0, TG_MAX_S + 1e-9, 0.05)
     p_raw = wave_epicentral_km(tg, dep_p, True)
     s_raw = wave_epicentral_km(tg, dep_p, False)
-    # 近似式の有効範囲：S波曲線が減少に転じる直前まで
-    dec_idx = np.where(np.diff(s_raw) < 0)[0]
+    # 近似式の有効範囲：S波曲線が減少に転じる直前まで（600秒まで）。これを超えた先は sanitize_*_curve が直線で延長する
+    dec_idx = np.where(np.diff(s_raw[: int(600.0 / 0.05) + 1]) < 0)[0]
     dec_idx = dec_idx[tg[dec_idx] > 5.0]
     t_valid = float(tg[dec_idx[0]]) if len(dec_idx) else 600.0
     p_curve_f = sanitize_p_curve(tg, p_raw)
@@ -59,9 +63,13 @@ def quake_core(lat0, lon0, mag, depth, dt=1.0, lite=False):
         )  # 遠地: 最初のP波が日本の陸上観測点に届いて60秒後までは続ける（揺れが無くても到達は見せる）
         if len(tsl):
             t_need = max(t_need, float(tsl.min()) + 30.0)
+            if float(tpl.min()) > FAR_FIELD_P_S or mag >= BIG_MAG_FULL_SPREAD:
+                # 遠地（カムチャツカなど）や大きな地震: 揺れが弱くても、S波が日本のすべての陸上観測点を通り過ぎるまで波の進行を見せる
+                #（以前は最初のS波が届いた約30秒後や、揺れる点に届いた後に打ち切られ、波が日本の途中で止まって見えた）
+                t_need = max(t_need, float(tsl.max()) + 30.0)
     if float(m01[ST_LAND].max()) >= 3.5 and len(tpl):  # 震度4以上: EEWの発表が続く間は終わらない
         t_need = max(t_need, float(tpl.min()) + min(330.0, 1.6 * eew_final_rel(mag)) + 5.0)
-    t_end0 = float(np.clip(t_need, 60.0, min(600.0, t_valid)))
+    t_end0 = float(np.clip(t_need, 60.0, TG_MAX_S))
     nf_cap = int(CLEAR_CAP_S / dt) + 1
     if lite:
         # 余震などの小さな地震: 揺れの尾を待つ上限(tail)が決まっているので、その先のフレームは計算しない（結果は同じで計算だけ軽い）
@@ -88,13 +96,15 @@ def quake_core(lat0, lon0, mag, depth, dt=1.0, lite=False):
     t_clear_eff = t_clear + 5.0 if tail is None else min(t_clear + 5.0, t_end0 + tail)
     t_end = float(max(t_end0, min(t_clear_eff, CLEAR_CAP_S - dt)))
     t_ref = float(max(t_end0_old, min(t_clear + 5.0, CLEAR_CAP_S - dt)))  # 従来の終了時刻（津波の発表時刻の計算用）
+    # 揺れが震度1未満になった所で計算を終えると、最後のフレーム（震度0＝計測震度0.4前後）が表示されたまま残り、
+    # 「震度0のまま下がり切らない」ように見える。減衰の続きと、揺れなしの状態へ戻るフェード（FADE_OUT_S秒）を必ず付ける。
+    t_end = float(min(t_end + FADE_OUT_S, (rt.shape[0] - 1) * dt))
     nf = int(t_end / dt) + 1
     tf, p_curve, s_curve, rt = tf[:nf], p_curve[:nf], s_curve[:nf], rt[:nf]
-    if (
-        t_clear + 5.0 > t_end + 1e-6 and nf > 24
-    ):  # 減衰の途中で打ち切った: 最後の20秒で揺れなしの状態へなだらかに戻す（色が残り続けないように）
-        w = np.linspace(0.0, 1.0, 20, dtype=np.float32)[:, None]
-        rt[-20:] = (1.0 - w) * rt[-20:] + w * rt[0][None, :]
+    nfade = min(int(FADE_OUT_S / dt), nf - 1)
+    if nfade >= 2:  # 最後のFADE_OUT_S秒で、揺れなしの状態（最初のフレーム）へなだらかに戻す
+        w = np.linspace(0.0, 1.0, nfade, dtype=np.float32)[:, None]
+        rt[-nfade:] = (1.0 - w) * rt[-nfade:] + w * rt[0][None, :]
     return {
         "m01": m01,
         "src": src,

@@ -9,11 +9,13 @@ import numpy as np
 
 from quakecast.aftershock import AFT_INFO_MIN_M01, AFT_LITE_MAG
 from quakecast.config import MAX_FRAME_BYTES, UNIT_CACHE_BYTES
+from quakecast.eew.locate import locate
+from quakecast.eew.magnitude import estimate_mag_observed
 from quakecast.eew.stream import eew_tt_payload
-from quakecast.network.stations import N_ST, ST_LAND
+from quakecast.network.stations import N_ST, ST_LAND, ST_LAT, ST_LON
 from quakecast.physics.intensity import shindo_class, trunc_shindo
 from quakecast.simulation.core import quake_core
-from quakecast.simulation.reports import area_list, build_info, clean_values, group_quakes
+from quakecast.simulation.reports import area_list, build_info, clean_values, group_quakes, quake_seed
 from quakecast.tsunami import TSU_AREAS, tsunami_phase, tsunami_unit
 
 # 地震1件ぶんの結果（他の地震に依存しない）と、それを「1件ずつ足していく」重ね合わせ
@@ -70,6 +72,21 @@ def _win_merge(a, b):
             np.fmax(out[s:e], X, out=out[s:e])
             np.fmax(out[e:], X[-1], out=out[e:])
     return f0, out
+
+
+def _locate_observed(tp, q, n_use=100):
+    """P波が先に届いた観測点 n_use 点の到達時刻（0.3秒の読み取り誤差つき）から震源を求める（EEWと同じ探索）"""
+    ok = np.where(np.isfinite(tp))[0]
+    if len(ok) < 5:
+        return None
+    ok = ok[np.argsort(tp[ok])]
+    use, unt = ok[:n_use], ok[n_use:]
+    rng = np.random.default_rng(quake_seed(q, "hypo"))
+    tobs = tp[use] + rng.normal(0.0, 0.3, len(use))
+    lat, lon, dep, _t0, _cost = locate(
+        tobs, ST_LAT[use], ST_LON[use], ST_LAT[unt], ST_LON[unt], float(tp[use].max()) + 1.0, True, 0.0001
+    )
+    return (float(lat), float(lon), float(dep))
 
 
 class Overlay:
@@ -162,6 +179,25 @@ class Overlay:
             wins.append(w)
         self.groups, self.grp_rt = groups, wins
 
+    def obs_mag(self, i, t):
+        """地震iの、発生からt秒までの観測震度から推定したM。地震情報のMはこれを使う（ユーザー設定のMは使わない）。
+        結果は地震1件ごとに控える（地震の計算結果と一緒に使い回す）"""
+        c = self.units[i]["core"]
+        cache = c.setdefault("mobs", {})
+        if t not in cache:
+            q = self.units[i]["q"]
+            cache[t] = estimate_mag_observed(c["rt"], q["lat"], q["lon"], q["depth"], t, self.dt)
+        return cache[t]
+
+    def obs_hypo(self, i):
+        """地震iの震源（緯度, 経度, 深さ）を、各観測点へのP波の到達時刻（読み取り誤差つき）から推定して返す。
+        結果は地震1件ごとに控える。余震（大量にあり計算が重い）と、推定できない地震はNone（設定値のまま）"""
+        c = self.units[i]["core"]
+        if "hypo" not in c:
+            q = self.units[i]["q"]
+            c["hypo"] = None if q.get("aft") else _locate_observed(c["tp"], q)
+        return c["hypo"]
+
     def cores(self):
         """EEWのストリームに渡す (tp, rt, t_end) のリスト"""
         return [(u["core"]["tp"], u["core"]["rt"], u["core"]["t_end"]) for u in self.units]
@@ -202,7 +238,7 @@ class Overlay:
     def agg(self):
         """地震が増えるたびに変わる集計値（震度フレーム・各地震のP/S曲線は含まない）"""
         tsus = copy.deepcopy([u["tsu"] for u in self.units])
-        info = build_info(self.quakes, self.groups, self.grp_rt, tsus, self.dt) if self.monitor else None
+        info = build_info(self.quakes, self.groups, self.grp_rt, tsus, self.dt, self.obs_mag, self.obs_hypo) if self.monitor else None
         vmax = float(self.m01_all.max())
         cls, label = shindo_class(vmax)
         return {
@@ -226,7 +262,7 @@ class Overlay:
             [u["tsu"] for u in self.units]
         )  # 津波なし付加文の時刻調整は、保存している結果を書き換えないようコピーに対して行う
         info = (
-            build_info(quakes, self.groups, self.grp_rt, tsus, self.dt) if self.monitor else None
+            build_info(quakes, self.groups, self.grp_rt, tsus, self.dt, self.obs_mag, self.obs_hypo) if self.monitor else None
         )  # 津波なし付加文の時刻をここで確定させる（tsuEndより先に）
         qz = np.empty(self.rt_all.shape, dtype=np.int8)
         for a_ in range(0, self.nf, 256):  # 一時配列を小さく保つため、256フレームずつ量子化する
