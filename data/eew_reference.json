@@ -3,84 +3,540 @@
   "envelope": {
     "_note": "既存コード(app.py)のコメントにある『気象庁の警報発表事例の実測』から転記。final_rel = 最初のP波検知から最終報までの秒、n_reports = 報数。マグニチュード帯ごとの許容範囲で、サンプル数が少ないため単一の事例は±20%程度の幅を持たせている。",
     "bands": [
-      {"mag": [4.0, 5.2], "final_rel": [50, 60], "n_reports": [7, 16], "src": "M4〜5: 最終報約55s / 報数 M4.2〜4.3=10〜11, M5前後=7〜16"},
-      {"mag": [5.7, 6.3], "final_rel": [60, 90], "n_reports": [15, 23], "src": "M5.9=67s, M6.1=85s / M6.1=19報"},
-      {"mag": [6.5, 6.8], "final_rel": [116, 144], "n_reports": [16, 26], "src": "M6.6=116〜144s, M6.7=131s / 16〜26報"},
-      {"mag": [7.2, 7.5], "final_rel": [237, 266], "n_reports": [63, 70], "src": "M7.3〜7.4(沖合)=237〜266s / 63〜70報"},
-      {"mag": [7.55, 7.7], "final_rel": [240, 260], "n_reports": null, "src": "M7.6=249s"}
+      {
+        "mag": [
+          4.0,
+          5.2
+        ],
+        "final_rel": [
+          50,
+          60
+        ],
+        "n_reports": [
+          7,
+          16
+        ],
+        "src": "M4〜5: 最終報約55s / 報数 M4.2〜4.3=10〜11, M5前後=7〜16"
+      },
+      {
+        "mag": [
+          5.7,
+          6.3
+        ],
+        "final_rel": [
+          60,
+          90
+        ],
+        "n_reports": [
+          15,
+          23
+        ],
+        "src": "M5.9=67s, M6.1=85s / M6.1=19報"
+      },
+      {
+        "mag": [
+          6.5,
+          6.8
+        ],
+        "final_rel": [
+          116,
+          144
+        ],
+        "n_reports": [
+          16,
+          26
+        ],
+        "src": "M6.6=116〜144s, M6.7=131s / 16〜26報"
+      },
+      {
+        "mag": [
+          7.2,
+          7.5
+        ],
+        "final_rel": [
+          237,
+          266
+        ],
+        "n_reports": [
+          63,
+          70
+        ],
+        "src": "M7.3〜7.4(沖合)=237〜266s / 63〜70報"
+      },
+      {
+        "mag": [
+          7.55,
+          7.7
+        ],
+        "final_rel": [
+          240,
+          260
+        ],
+        "n_reports": null,
+        "src": "M7.6=249s"
+      }
     ]
   },
   "cases": [
     {
       "id": "noto2024",
       "name": "能登半島地震(2024-01-01)",
-      "lat": 37.49, "lon": 137.27, "mag": 7.6, "depth": 15,
+      "lat": 37.49,
+      "lon": 137.27,
+      "mag": 7.6,
+      "depth": 15,
       "observed_max": "7",
       "plum_only": false,
-      "eew": {"warning_issued": true, "special_warning_issued": null,
-              "first": null, "final": null, "n_reports": null, "final_after_first_s": null},
+      "eew": {
+        "warning_issued": true,
+        "special_warning_issued": null,
+        "first": {
+          "t": 6.0,
+          "lat": 37.5,
+          "lon": 137.2,
+          "depth": 10,
+          "mag": 5.5,
+          "max_pred": "5+"
+        },
+        "final": {
+          "t": 248.5,
+          "lat": 37.6,
+          "lon": 137.2,
+          "depth": 10,
+          "mag": 7.4,
+          "max_pred": "7"
+        },
+        "n_reports": 46,
+        "final_after_first_s": 242.5,
+        "source": "https://www.data.jma.go.jp/eew/data/nc/pub_hist/2024/01/20240101161010/fc/index.html"
+      },
       "note": "震源は既存プリセットの値（概略）。"
     },
     {
       "id": "kumamoto2016",
       "name": "熊本地震 本震(2016-04-16)",
-      "lat": 32.74, "lon": 130.76, "mag": 7.3, "depth": 12,
+      "lat": 32.74,
+      "lon": 130.76,
+      "mag": 7.3,
+      "depth": 12,
       "observed_max": "7",
       "plum_only": false,
-      "eew": {"warning_issued": true, "special_warning_issued": null,
-              "first": null, "final": null, "n_reports": null, "final_after_first_s": null}
+      "eew": {
+        "warning_issued": true,
+        "special_warning_issued": null,
+        "first": {
+          "t": 3.9,
+          "lat": 32.7,
+          "lon": 130.8,
+          "depth": 10,
+          "mag": 5.9,
+          "max_pred": "5+"
+        },
+        "final": {
+          "t": 75.2,
+          "lat": 32.8,
+          "lon": 130.8,
+          "depth": 10,
+          "mag": 7.1,
+          "max_pred": "7"
+        },
+        "n_reports": 12,
+        "final_after_first_s": 71.3,
+        "source": "https://www.data.jma.go.jp/eew/data/nc/pub_hist/2016/04/20160416012510/content/content_out.html"
+      }
     },
     {
       "id": "tohoku2011",
       "name": "東北地方太平洋沖地震(2011-03-11)",
-      "lat": 38.10, "lon": 142.86, "mag": 9.0, "depth": 24,
+      "lat": 38.1,
+      "lon": 142.86,
+      "mag": 9.0,
+      "depth": 24,
       "observed_max": "7",
       "plum_only": false,
-      "eew": {"warning_issued": true, "special_warning_issued": null,
-              "first": null,
-              "final": {"mag": 8.1},
-              "n_reports": null, "final_after_first_s": null},
+      "eew": {
+        "warning_issued": true,
+        "special_warning_issued": null,
+        "first": {
+          "t": 5.4,
+          "lat": 38.2,
+          "lon": 142.7,
+          "depth": 10,
+          "mag": 4.3,
+          "max_pred": null
+        },
+        "final": {
+          "t": 116.8,
+          "lat": 38.1,
+          "lon": 142.9,
+          "depth": 10,
+          "mag": 8.1,
+          "max_pred": null
+        },
+        "n_reports": 15,
+        "final_after_first_s": 111.4,
+        "source": "https://www.data.jma.go.jp/eew/data/nc/pub_hist/2011/03/20110311144640/content/content_out.html"
+      },
       "note": "EEW最終報のMは8.1（実際のEEWは巨大地震のMを過小評価した）。要確認。第1報などは未入力。"
     },
     {
       "id": "fukushima2022",
       "name": "福島県沖の地震(2022-03-16 23:36)",
-      "lat": 37.70, "lon": 141.60, "mag": 7.4, "depth": 57,
+      "lat": 37.7,
+      "lon": 141.6,
+      "mag": 7.4,
+      "depth": 57,
       "observed_max": "6+",
       "plum_only": true,
-      "eew": {"warning_issued": true, "special_warning_issued": null,
-              "first": null, "final": null, "n_reports": null, "final_after_first_s": null},
+      "eew": {
+        "warning_issued": true,
+        "special_warning_issued": null,
+        "first": {
+          "t": 1.6,
+          "lat": null,
+          "lon": null,
+          "depth": null,
+          "mag": null,
+          "max_pred": "3"
+        },
+        "final": {
+          "t": 266.2,
+          "lat": null,
+          "lon": null,
+          "depth": null,
+          "mag": null,
+          "max_pred": "6+"
+        },
+        "n_reports": 70,
+        "final_after_first_s": 264.6,
+        "source": "https://www.data.jma.go.jp/eew/data/nc/pub_hist/2022/03/20220316233646/content/content_out.html"
+      },
       "note": "直前のM6.1と重なり、気象庁はPLUM法のみで発表（app.pyのコメントに基づく）。"
     },
     {
       "id": "fukushima2021",
       "name": "福島県沖の地震(2021-02-13)",
-      "lat": 37.73, "lon": 141.70, "mag": 7.3, "depth": 55,
+      "lat": 37.73,
+      "lon": 141.7,
+      "mag": 7.3,
+      "depth": 55,
       "observed_max": "6+",
       "plum_only": false,
-      "eew": {"warning_issued": true, "special_warning_issued": null,
-              "first": null, "final": null, "n_reports": null, "final_after_first_s": null},
+      "eew": {
+        "warning_issued": true,
+        "special_warning_issued": null,
+        "first": {
+          "t": 5.6,
+          "lat": 37.7,
+          "lon": 141.7,
+          "depth": 50,
+          "mag": 6.3,
+          "max_pred": "4"
+        },
+        "final": {
+          "t": 236.9,
+          "lat": 37.7,
+          "lon": 141.8,
+          "depth": 50,
+          "mag": 7.3,
+          "max_pred": "6+"
+        },
+        "n_reports": 63,
+        "final_after_first_s": 231.3,
+        "source": "https://www.data.jma.go.jp/eew/data/nc/pub_hist/2021/02/20210213230800/content/content_out.html"
+      },
       "note": "震源・Mは概略。要確認。"
     },
     {
       "id": "iburi2018",
       "name": "北海道胆振東部地震(2018-09-06)",
-      "lat": 42.69, "lon": 142.00, "mag": 6.7, "depth": 37,
+      "lat": 42.69,
+      "lon": 142.0,
+      "mag": 6.7,
+      "depth": 37,
       "observed_max": "7",
       "plum_only": false,
-      "eew": {"warning_issued": true, "special_warning_issued": null,
-              "first": null, "final": null, "n_reports": null, "final_after_first_s": null},
+      "eew": {
+        "warning_issued": true,
+        "special_warning_issued": null,
+        "first": {
+          "t": 5.1,
+          "lat": 42.7,
+          "lon": 142.0,
+          "depth": 30,
+          "mag": 5.2,
+          "max_pred": "4"
+        },
+        "final": {
+          "t": 131.3,
+          "lat": 42.7,
+          "lon": 142.0,
+          "depth": 30,
+          "mag": 7.0,
+          "max_pred": "7"
+        },
+        "n_reports": 26,
+        "final_after_first_s": 126.2,
+        "source": "https://www.data.jma.go.jp/eew/data/nc/pub_hist/2018/09/20180906030805/content/content_out.html"
+      },
       "note": "震源直下に近く、警報が間に合わない領域が大きい事例。"
     },
     {
       "id": "ogasawara2015",
       "name": "小笠原諸島西方沖(2015-05-30・深発)",
-      "lat": 27.9, "lon": 140.7, "mag": 8.1, "depth": 682,
+      "lat": 27.9,
+      "lon": 140.7,
+      "mag": 8.1,
+      "depth": 682,
       "observed_max": "5+",
       "plum_only": false,
-      "eew": {"warning_issued": null, "special_warning_issued": null,
-              "first": null, "final": null, "n_reports": null, "final_after_first_s": null},
+      "eew": {
+        "warning_issued": null,
+        "special_warning_issued": null,
+        "first": null,
+        "final": null,
+        "n_reports": null,
+        "final_after_first_s": null
+      },
       "note": "深発地震の判定（EEW_DEEP_KM）の確認用。EEWの実発表は未入力。"
+    },
+    {
+      "id": "hokkaido_e20261218",
+      "name": "北海道東方沖(2026-12-18)",
+      "lat": 43.7,
+      "lon": 147.0,
+      "mag": 7.2,
+      "depth": 40,
+      "observed_max": "5+",
+      "plum_only": false,
+      "eew": {
+        "warning_issued": true,
+        "special_warning_issued": null,
+        "first": {
+          "t": 3.7,
+          "lat": 43.9,
+          "lon": 147.0,
+          "depth": 10,
+          "mag": 6.3,
+          "max_pred": null
+        },
+        "final": {
+          "t": 218.9,
+          "lat": 43.7,
+          "lon": 147.1,
+          "depth": 90,
+          "mag": 7.2,
+          "max_pred": "6-"
+        },
+        "n_reports": 37,
+        "final_after_first_s": 215.2,
+        "source": "https://www.data.jma.go.jp/eew/data/nc/fc_hist/2026/12/20261218215508/index.html"
+      },
+      "note": "予報の各報は気象庁の予報ページ、警報の発表有無は警報の発表状況一覧で確認。"
+    },
+    {
+      "id": "ogasawara20261216",
+      "name": "小笠原諸島西方沖(2026-12-16・深発)",
+      "lat": 27.5,
+      "lon": 139.1,
+      "mag": 6.0,
+      "depth": 560,
+      "observed_max": "2",
+      "plum_only": false,
+      "eew": {
+        "warning_issued": false,
+        "special_warning_issued": null,
+        "first": {
+          "t": 30.4,
+          "lat": 27.8,
+          "lon": 139.8,
+          "depth": 540,
+          "mag": 6.2,
+          "max_pred": null
+        },
+        "final": {
+          "t": 103.8,
+          "lat": 27.5,
+          "lon": 139.3,
+          "depth": 580,
+          "mag": 6.8,
+          "max_pred": null
+        },
+        "n_reports": 10,
+        "final_after_first_s": 73.4,
+        "source": "https://www.data.jma.go.jp/eew/data/nc/fc_hist/2026/12/20261216100202/index.html"
+      },
+      "note": "予報のみ。震源は気象庁ページの値。"
+    },
+    {
+      "id": "urakawa20261211",
+      "name": "浦河沖(2026-12-11)",
+      "lat": 41.7,
+      "lon": 142.0,
+      "mag": 5.0,
+      "depth": 90,
+      "observed_max": "4",
+      "plum_only": false,
+      "eew": {
+        "warning_issued": false,
+        "special_warning_issued": null,
+        "first": {
+          "t": 5.0,
+          "lat": 41.6,
+          "lon": 141.9,
+          "depth": 60,
+          "mag": 5.1,
+          "max_pred": "3"
+        },
+        "final": {
+          "t": 52.3,
+          "lat": 41.7,
+          "lon": 142.0,
+          "depth": 110,
+          "mag": 5.2,
+          "max_pred": "4"
+        },
+        "n_reports": 9,
+        "final_after_first_s": 47.3,
+        "source": "https://www.data.jma.go.jp/eew/data/nc/fc_hist/2026/12/20261211215837/index.html"
+      },
+      "note": "予報のみ。震源は気象庁ページの値。"
+    },
+    {
+      "id": "kumamoto20261203",
+      "name": "熊本地方(2026-12-03)",
+      "lat": 32.5,
+      "lon": 130.6,
+      "mag": 4.5,
+      "depth": 10,
+      "observed_max": "4",
+      "plum_only": false,
+      "eew": {
+        "warning_issued": false,
+        "special_warning_issued": null,
+        "first": {
+          "t": 4.5,
+          "lat": 32.5,
+          "lon": 130.6,
+          "depth": 10,
+          "mag": null,
+          "max_pred": "3"
+        },
+        "final": {
+          "t": 49.8,
+          "lat": 32.5,
+          "lon": 130.6,
+          "depth": 10,
+          "mag": 4.4,
+          "max_pred": "4"
+        },
+        "n_reports": 7,
+        "final_after_first_s": 45.3,
+        "source": "https://www.data.jma.go.jp/eew/data/nc/fc_hist/2026/12/20261203130150/index.html"
+      },
+      "note": "予報のみ。震源は気象庁ページの値。"
+    },
+    {
+      "id": "iwate20261214",
+      "name": "岩手県沖(2026-12-14)",
+      "lat": 39.3,
+      "lon": 142.1,
+      "mag": 4.4,
+      "depth": 50,
+      "observed_max": "3",
+      "plum_only": false,
+      "eew": {
+        "warning_issued": false,
+        "special_warning_issued": null,
+        "first": {
+          "t": 5.6,
+          "lat": 39.3,
+          "lon": 142.1,
+          "depth": 40,
+          "mag": 3.5,
+          "max_pred": "2"
+        },
+        "final": {
+          "t": 52.6,
+          "lat": 39.4,
+          "lon": 142.0,
+          "depth": 60,
+          "mag": 4.2,
+          "max_pred": "2"
+        },
+        "n_reports": 8,
+        "final_after_first_s": 47.0,
+        "source": "https://www.data.jma.go.jp/eew/data/nc/fc_hist/2026/12/20261214015359/index.html"
+      },
+      "note": "予報のみ。震源は気象庁ページの値。"
+    },
+    {
+      "id": "okinawa20261129",
+      "name": "沖縄本島近海(2026-11-29)",
+      "lat": 26.3,
+      "lon": 127.4,
+      "mag": 4.7,
+      "depth": 50,
+      "observed_max": "3",
+      "plum_only": false,
+      "eew": {
+        "warning_issued": false,
+        "special_warning_issued": null,
+        "first": {
+          "t": 5.9,
+          "lat": 26.4,
+          "lon": 127.4,
+          "depth": 40,
+          "mag": 4.5,
+          "max_pred": "3"
+        },
+        "final": {
+          "t": 44.9,
+          "lat": 26.3,
+          "lon": 127.4,
+          "depth": 50,
+          "mag": 4.7,
+          "max_pred": "3"
+        },
+        "n_reports": 5,
+        "final_after_first_s": 39.0,
+        "source": "https://www.data.jma.go.jp/eew/data/nc/fc_hist/2026/11/20261129131721/index.html"
+      },
+      "note": "予報のみ。震源は気象庁ページの値。"
+    },
+    {
+      "id": "chichijima20261127",
+      "name": "父島近海(2026-11-27)",
+      "lat": 28.48,
+      "lon": 141.72,
+      "mag": 5.4,
+      "depth": 82,
+      "observed_max": "2",
+      "plum_only": false,
+      "eew": {
+        "warning_issued": false,
+        "special_warning_issued": null,
+        "first": {
+          "t": 11.9,
+          "lat": 27.7,
+          "lon": 141.2,
+          "depth": 10,
+          "mag": 5.3,
+          "max_pred": "2"
+        },
+        "final": {
+          "t": 61.2,
+          "lat": 28.3,
+          "lon": 141.3,
+          "depth": 70,
+          "mag": 5.4,
+          "max_pred": "2"
+        },
+        "n_reports": 7,
+        "final_after_first_s": 49.3,
+        "source": "https://www.data.jma.go.jp/eew/data/nc/fc_hist/2026/11/20261127043332/index.html"
+      },
+      "note": "予報のみ。震源は気象庁ページの値。"
     }
   ]
 }
