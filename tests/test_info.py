@@ -70,3 +70,28 @@ def test_eew_final_magnitude_of_giant_quake_is_not_stuck_low():
     c = quake_core(38.1, 142.9, 9.0, 24, 1.0)
     reps = [x for k, x in eew_stream(9.0, 24, 38.1, 142.9, c["tp"], c["rt"], c["t_end"]) if k == "report"]
     assert reps[-1]["mag"] >= 8.3  # 以前は7.5止まり
+
+
+def test_tsunami_magnitude_follows_info_magnitude():
+    """津波情報のMは、その時刻に地震情報で発表中のMと同じ"""
+    from quakecast.simulation.overlay import Overlay
+
+    for lat, lon, mag, dep in [(38.1, 142.9, 9.0, 24), (31.8, 131.7, 7.1, 30), (30.0, 142.5, 7.8, 20)]:
+        ov = Overlay()
+        ov.add(dict(lat=lat, lon=lon, mag=mag, depth=dep, delay=0))
+        b = ov.base()
+        rels = [r for r in b["info"]["groups"][0]["releases"] if r.get("mem")]
+        for rep in b["quakes"][0]["tsu"]["reports"]:
+            shown = [r for r in rels if r["t"] <= rep["t"] + 0.05] or rels[:1]
+            m = shown[-1]["mem"][0]
+            assert (rep["mag"], rep["giant"]) == (m["mag"], m["gst"])
+
+
+def test_eew_first_report_of_large_quake_starts_small():
+    """大きな地震も、第1報は小さめのMから始まって育つ（気象庁の実発表と同じ傾向）"""
+    from quakecast.eew.stream import eew_stream
+
+    c = quake_core(32.74, 130.76, 7.3, 12, 1.0)
+    reps = [x for k, x in eew_stream(7.3, 12, 32.74, 130.76, c["tp"], c["rt"], c["t_end"]) if k == "report"]
+    assert reps[0]["mag"] <= 6.2
+    assert reps[-1]["mag"] >= 7.0
