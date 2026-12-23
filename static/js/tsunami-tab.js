@@ -178,7 +178,7 @@ function chipHtml(c) {
     '<span class="chip" style="background:' +
     infoColor(c) +
     ';color:' +
-    (c === 2 || c === 3 ? '#111' : '#fff') +
+    infoInk(c) +
     '">震度' +
     CLASS_LABEL[c] +
     '</span>'
@@ -190,7 +190,7 @@ function mapChip(c) {
     '<span class="chip" style="background:' +
     infoColor(c) +
     ';color:' +
-    (c === 2 || c === 3 ? '#111' : '#fff') +
+    infoInk(c) +
     '">震度' +
     NUM_LABEL[c] +
     '</span>'

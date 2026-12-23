@@ -744,6 +744,7 @@ function audioCollect(t0, t1) {
         if (r.t <= t0 || r.t > t1) return;
         if (r.kind === 'none')
           ev.push({ s: 'cancel', p: 45, k: true, x: String(r.text || '').replace(/<[^>]*>/g, '') });
+        else if (r.kind === 'mag') ev.push({ s: 'tsuInfo', p: 40, k: true, x: String(r.text || '') });
         else if (r.kind === 'cancel' || r.kind === 'switch')
           ev.push({ s: 'tsuClear', p: 45, k: true, x: String(r.text || '').replace(/<[^>]*>/g, '') }); // 解除・切替は警報発表時とは別の音で、文面どおりに読む
         else if (top > 0) {

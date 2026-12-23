@@ -151,6 +151,7 @@ function applyAgg(v, a) {
     if (q) q.tsu = a.tsus[k];
   }
   v.hasTsuWarn = undefined;
+  v._tsuTl = null; // 件数が同じでもMなどの中身が変わることがあるので、津波の発表の流れを作り直す
   extendEnd(v, a.tEnd);
   v._aggNew = true;
   showResult(v);

@@ -186,7 +186,7 @@ function chipHtml2(c) {
     '<span class="chip" style="background:' +
     infoColor(c) +
     ';color:' +
-    (c === 2 || c === 3 ? '#111' : '#fff') +
+    infoInk(c) +
     '">' +
     CLASS_LABEL[c] +
     '</span>'
@@ -198,7 +198,7 @@ function chipHtmlMap(c) {
     '<span class="chip" style="background:' +
     infoColor(c) +
     ';color:' +
-    (c === 2 || c === 3 ? '#111' : '#fff') +
+    infoInk(c) +
     '">' +
     NUM_LABEL[c] +
     '</span>'
@@ -327,7 +327,7 @@ function drawInfoMap() {
           infoColor(o.c) +
           (o.c === 9 ? ';box-shadow:0 0 0 2px #fff' : '') +
           ';color:' +
-          (o.c === 2 || o.c === 3 ? '#111' : '#fff') +
+          infoInk(o.c) +
           '">' +
           NUM_LABEL[o.c] +
           '</div>',

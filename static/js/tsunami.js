@@ -147,18 +147,40 @@ function tsuTimeline() {
   let prev = [],
     prevSig = '',
     lastKind = null;
+  const shownM = new Map(); // 地震ごとの、直前に表示したMの表記
+  const push = (x, o) => {
+    ev.push(Object.assign({ t: x.r.t, mag: x.r.mag, gst: !!x.r.giant, ge: !!x.r.ge, qi: x.qi, no: ev.length + 1 }, o));
+    shownM.set(x.qi, magTxt({ mag: x.r.mag, gst: x.r.giant, ge: x.r.ge }));
+  };
   for (const x of all) {
-    const r = x.r;
+    const r = x.r,
+      mNow = magTxt({ mag: r.mag, gst: r.giant, ge: r.ge }),
+      mOld = shownM.get(x.qi),
+      mChanged = mOld != null && mOld !== mNow,
+      mText = mChanged ? 'マグニチュードを' + mOld + 'から' + mNow + 'に更新しました。' : '';
     cur.set(x.qi, r.areas);
     if (r.kind === 'none') {
-      if (prev.length || lastKind === 'none') continue; // 津波の発表中、または直前も「心配なし」なら、数えない
-      ev.push({ t: r.t, kind: 'none', text: r.text, mag: r.mag, giant: false, qi: x.qi, no: ev.length + 1, top: 0, areas: [] });
+      if (!mChanged && (prev.length || lastKind === 'none')) continue; // 津波の発表中、または直前も「心配なし」なら、数えない
+      if (prev.length) continue;
+      push(x, { kind: 'none', text: mText + r.text, top: 0, areas: [] });
       lastKind = 'none';
       continue;
     }
     const now = tsuMergeAreas(cur),
       sig = now.map((e) => e.i + ':' + e.lv + ':' + e.hl).join(',');
-    if (sig === prevSig) continue; // 全体の発表内容が変わらない（小さな地震の続報など）
+    if (sig === prevSig) {
+      // 全体の発表内容が変わらない（小さな地震の続報など）。ただし発表に関わる地震のMが更新されたら載せる
+      if (mChanged && r.areas.length) {
+        push(x, {
+          kind: 'mag',
+          text: mText + '津波警報等の内容に変更はありません。',
+          top: now.reduce((a, e) => Math.max(a, e.lv), 0),
+          areas: now
+        });
+        lastKind = 'mag';
+      }
+      continue;
+    }
     const top = now.reduce((a, e) => Math.max(a, e.lv), 0),
       pm = new Map(prev.map((e) => [e.i, e.lv])),
       raised = now.some((e) => !pm.has(e.i) || e.lv > pm.get(e.i));
@@ -185,7 +207,7 @@ function tsuTimeline() {
         .map((o) => TSU_LV[o[0]] + (o[1] ? 'を' + TSU_LV[o[1]] + 'に切り替えます。' : 'を解除します。'))
         .join('');
     }
-    ev.push({ t: r.t, kind: kind, text: text, mag: r.mag, giant: !!r.giant, qi: x.qi, no: ev.length + 1, top: top, areas: now });
+    push(x, { kind: kind, text: text, top: top, areas: now });
     prev = now;
     prevSig = sig;
     lastKind = kind;
@@ -425,7 +447,8 @@ function updateTsu(ts, st) {
     h +=
       '<div class="tm">発表 ' +
       clk(r.t) +
-      (r.giant ? '　※M8以上の巨大地震' : '　M' + r.mag.toFixed(1)) +
+      (r.gst ? '　※' : '　') +
+      magTxt(r) +
       '</div>' +
       '<div class="tx">' +
       txt +
@@ -500,7 +523,7 @@ function updateTsu(ts, st) {
   }
   // 発表の履歴（新しい順）。全地震を合わせた発表内容が変わった発表だけを載せる
   if (st.hist.length) {
-    const KL = { issue: '発表', update: '更新', switch: '切替', cancel: '解除', none: '津波の心配なし' };
+    const KL = { issue: '発表', update: '更新', switch: '切替', cancel: '解除', none: '津波の心配なし', mag: 'M更新' };
     h += '<div class="tsh"><div class="tsh0">発表の履歴（' + st.hist.length + '件・新しい順）</div>';
     st.hist
       .map((e) => e)
@@ -522,7 +545,7 @@ function updateTsu(ts, st) {
           '</b><span class="tm">第' +
           e.no +
           '報</span><span class="tm">' +
-          (e.giant ? 'M8以上の巨大地震' : 'M' + e.mag.toFixed(1)) +
+          magTxt(e) +
           '</span><span class="tt2">' +
           clk(e.t) +
           ' 発表</span></div><div class="tx">' +
