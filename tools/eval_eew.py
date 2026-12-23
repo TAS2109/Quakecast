@@ -204,6 +204,7 @@ def run_case(c, jitter=0, ref=None):
         "env_final_dev",
         "env_n_dev",
         "d_n_reports",
+        "d_t_first",
         "d_mag_first",
         "d_mag_final",
         "d_pos_first",
@@ -301,6 +302,8 @@ def run_case(c, jitter=0, ref=None):
             m["d_final_after_first"] = m["first_to_final"] - j["final_after_first_s"]
         for tag, sr in (("first", r0), ("final", rl)):
             jr = j.get(tag) or {}
+            if tag == "first" and jr.get("t") is not None:
+                m["d_t_first"] = m["t_first_rel"] - jr["t"]
             if jr.get("mag") is not None and not plum:
                 m["d_mag_" + tag] = sr["mag"] - jr["mag"]
             if jr.get("depth") is not None and not plum:
@@ -361,6 +364,9 @@ SUMMARY = [
     ("blind_n", "警報が間に合わなかった区域 [区域]", "sum", "low", 0),
     ("env_final_dev", "最終報時刻の実測範囲からのずれ [秒]", "meanabs", "low", 1),
     ("env_n_dev", "報数の実測範囲からのずれ [報]", "meanabs", "low", 1),
+    ("d_t_first", "【気象庁との差】第1報の時刻 [秒]", "meanabs", "low", 1),
+    ("d_depth_first", "【気象庁との差】第1報の深さ [km]", "meanabs", "low", 1),
+    ("d_depth_final", "【気象庁との差】最終報の深さ [km]", "meanabs", "low", 1),
     ("d_mag_first", "【気象庁との差】第1報のM", "meanabs", "low", 2),
     ("d_mag_final", "【気象庁との差】最終報のM", "meanabs", "low", 2),
     ("d_n_reports", "【気象庁との差】報数", "meanabs", "low", 1),
