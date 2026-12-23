@@ -209,3 +209,7 @@ td.num {
   border-top: 1px solid var(--line);
   padding-top: 8px;
 }
+/* 明るい背景色のチップ（黒文字）は、影を付けない */
+.chip[style*='color:#111'] {
+  text-shadow: none;
+}
