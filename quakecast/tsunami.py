@@ -18,14 +18,33 @@ def _t_p_first(c, q):
     return float(hubeny_km(q["lat"], q["lon"], ST_LAT[ST_LAND], ST_LON[ST_LAND]).min()) / 8.0 + 15.0
 
 
-def tsunami_unit(q, core):
-    """地震1件の津波警報等・津波観測を、全体の時間軸（delay秒ずらし）で返す。地震動の重ね合わせとは独立"""
+def tsunami_unit(q, core, msched=None):
+    """地震1件の津波警報等・津波観測を、全体の時間軸（delay秒ずらし）で返す。地震動の重ね合わせとは独立
+    msched: 地震情報で発表するMの移り変わり [(全体の時間軸の時刻, M, M8以上の巨大地震, 程度以上)]（時刻順）"""
+    if msched:
+        msched = [(t - q["delay"], m, g, ge) for t, m, g, ge in msched]
     return _shift_tsu(
         tsunami_for_quake(
-            q["lat"], q["lon"], q["mag"], q["depth"], t_p1=_t_p_first(core, q), t_eew_end=min(core["t_ref"], 540.0)
+            q["lat"],
+            q["lon"],
+            q["mag"],
+            q["depth"],
+            t_p1=_t_p_first(core, q),
+            t_eew_end=min(core["t_ref"], 540.0),
+            msched=msched,
         ),
         q["delay"],
     )
+
+
+def _m_at(msched, t):
+    """時刻tに地震情報で発表中のM (M, 巨大, 程度以上)。まだ発表前なら、最初に発表する値"""
+    cur = msched[0]
+    for e in msched:
+        if e[0] > t + 0.05:
+            break
+        cur = e
+    return cur[1:]
 
 
 def tsunami_align_none(tsus, g, rels):
@@ -37,7 +56,7 @@ def tsunami_align_none(tsus, g, rels):
         return
     for i in g:
         for r_ in tsus[i]["reports"]:
-            if r_.get("kind") == "none":
+            if r_.get("kind") == "none" and r_["no"] == 1:
                 r_["t"] = round(float(t_mag if r_.get("near") else max(r_["t"], t_mag)), 1)
                 tsus[i]["end"] = max(tsus[i]["end"], round(r_["t"] + 450.0, 1))
 
@@ -450,9 +469,11 @@ def _tsu_first_time(t_p1, t_arr, rng):
     return float(max(min(t, max(t_arr - 300.0, t_min)), t_min))
 
 
-def tsunami_for_quake(lat0, lon0, mag, depth, t_p1=0.0, t_eew_end=0.0):
+def tsunami_for_quake(lat0, lon0, mag, depth, t_p1=0.0, t_eew_end=0.0, msched=None):
     """1つの地震の津波警報等・津波観測の時系列（その地震の発生を0秒とするローカル時間）
-    t_p1: 陸上観測点に最初にP波が届く時刻[秒]（近地か遠地かの判定と第1報の発表時刻に使う）"""
+    t_p1: 陸上観測点に最初にP波が届く時刻[秒]（近地か遠地かの判定と第1報の発表時刻に使う）
+    msched: 地震情報で発表するM（ローカル時間）。指定すると、予想高さと表示のMはこの値を使い、Mの更新に合わせて続報を出す。
+      実際に来襲する津波（観測値）と、津波の有無は、震源の真のM(mag)で決まる。指定しなければ mag から推定する"""
     src = classify_source(mag, depth, lat0, lon0)
     sea_f, _ = sea_factor(lat0, lon0, src["type"])
     rng = np.random.default_rng(int(abs(lat0 * 1000 + lon0 * 100 + mag * 10 + depth)) % (2**31))
@@ -476,7 +497,16 @@ def tsunami_for_quake(lat0, lon0, mag, depth, t_p1=0.0, t_eew_end=0.0):
                     "areas": [],
                 }
             )
-            res["end"] = max(600.0, t_none + 450.0)
+            if msched:  # 地震情報のMを使う。その後Mが更新されたら、同じ内容で出し直す
+                first = res["reports"][0]
+                first["mag"], first["giant"], first["ge"] = _m_at(msched, t_none)
+                for tc, m_, g_, ge_ in msched:
+                    last = res["reports"][-1]
+                    if tc > t_none and (m_, g_, ge_) != (last["mag"], last["giant"], last["ge"]):
+                        res["reports"].append(
+                            dict(first, t=float(tc), no=last["no"] + 1, mag=m_, giant=g_, ge=ge_)
+                        )
+            res["end"] = max(600.0, res["reports"][-1]["t"] + 450.0)
         return res
 
     near = t_p1 <= TSU_NEAR_P_S
@@ -485,7 +515,13 @@ def tsunami_for_quake(lat0, lon0, mag, depth, t_p1=0.0, t_eew_end=0.0):
     m2 = mag + float(rng.normal(0, 0.05))
     eps = np.exp(rng.normal(0, 0.25, n)) * math.exp(float(rng.normal(0, 0.15)))  # 実際の津波の予想とのずれ
     # 第1報は震源・規模のデータベース検索による予測: 安全側に余裕を見るため大きめで、予報区ごとにばらつく
-    H1 = _tsu_model(m1, lat0, lon0, depth, sea_f)[0] * 1.2 * np.exp(rng.normal(0, 0.3, n))
+    noise = []  # 段階ごとの予想のばらつき（Mを差し替えて作り直すときにも同じものを使う）
+
+    def jitter(sd):
+        noise.append(np.exp(rng.normal(0, sd, n)))
+        return noise[-1]
+
+    H1 = _tsu_model(m1, lat0, lon0, depth, sea_f)[0] * 1.2 * jitter(0.3)
     H2 = _tsu_model(m2, lat0, lon0, depth, sea_f)[0]
     safe = 1.35 if mag >= 8.0 else 1.0  # M8以上は警報等の予想高さを実際より高めに見積もる（安全側）
     Ht = H2 * eps  # 実際に来襲する津波の高さ
@@ -501,19 +537,42 @@ def tsunami_for_quake(lat0, lon0, mag, depth, t_p1=0.0, t_eew_end=0.0):
         (t1, H1, m1, giant, 0.0),
         (
             t1 + (480.0 if mag >= 7.0 else 720.0) + int(rng.integers(0, 120)),
-            H2 * safe * np.exp(rng.normal(0, 0.1, n)),
+            H2 * safe * jitter(0.1),
             m2,
             False,
             0.0,
         ),
     ]
     lH2, lHt = np.log(np.maximum(H2 * safe, 1e-6)), np.log(np.maximum(Ht, 1e-6))
+    weights = [0.0, 0.0]
     for tk, w in ((1500.0, 0.45), (2400.0, 0.65), (3600.0, 0.8), (5400.0, 0.9)):
         # 沖合・沿岸の観測を取り込むほど実際の津波に近づく: 予想の拡大（引き上げ・追加）も縮小（切替）も起こる
-        Hk = np.exp((1.0 - w) * lH2 + w * lHt + rng.normal(0, 0.08, n))
+        Hk = np.exp((1.0 - w) * lH2 + w * lHt) * jitter(0.08)
         # 観測の取り込みは、第1報からの経過か、津波が実際に到達してからの経過の遅い方
         tk2 = max(t1 + (tk - 180.0), t_arr + (tk - 1200.0)) + int(rng.integers(-120, 121))
         stages.append((max(tk2, stages[-1][0] + 120.0), Hk, m2, False, w))
+        weights.append(w)
+
+    if msched:  # 予想は地震情報で発表中のMから作り直す（乱数のばらつきは上と同じ傾向を保つ）
+        times = [(s[0], k) for k, s in enumerate(stages)]
+        for tc, *_ in msched:  # Mが更新される時刻にも続報を出せるようにする（直前の段階の観測の取り込み具合を使う）
+            if tc > stages[0][0] and all(abs(tc - t_) > 0.05 for t_, _k in times):
+                times.append((tc, max(k for k, s in enumerate(stages) if s[0] < tc)))
+        base_stages, stages = stages, []
+        for ts_, k in sorted(times):
+            mi, gst, ge = _m_at(msched, ts_)
+            mu = min(mi + 0.5, 9.2) if gst else mi  # 「M8以上の巨大地震」の間は大きめに仮定する
+            Hm = _tsu_model(mu, lat0, lon0, depth, sea_f)[0]
+            sf = 1.35 if mi >= 8.0 else 1.0
+            w = weights[k]
+            if k == 0:
+                Hk = Hm * 1.2 * noise[0]
+            elif k == 1:
+                Hk = Hm * sf * noise[1]
+            else:
+                Hk = np.exp((1.0 - w) * np.log(np.maximum(Hm * sf, 1e-6)) + w * lHt) * noise[k]
+            stages.append((ts_, Hk, mi, gst, w, ge))
+        del base_stages
 
     def build(H, gflag):
         d = {}
@@ -528,19 +587,26 @@ def tsunami_for_quake(lat0, lon0, mag, depth, t_p1=0.0, t_eew_end=0.0):
         return d
 
     cur, no, ever = {}, 0, set()
-    for si, (ts_, H, mm, gflag, w) in enumerate(stages):
+    shown = None  # 直前の発表に載せたM
+    for si, (ts_, H, mm, gflag, w, *extra) in enumerate(stages):
         nd = build(H, gflag)
         ups, dns = False, {}
-        if si == 1 and giant:
+        # 「巨大」から数値に確定する回かどうか
+        fixed = (shown is not None and shown[1] and not gflag) if msched else (si == 1 and giant)
+        if fixed:
             new = nd  # 巨大 → 数値に確定（下がることもある）
             ups = True
+            if msched:  # 確定と同時には下げない（引き下げは、この後の観測に基づく切替で行う）
+                for i, v in cur.items():
+                    if v[0] >= 2 and (i not in new or new[i][0] < v[0]):
+                        new[i] = [v[0], {4: "5m", 3: "3m", 2: "1m"}[v[0]]]
         else:
             new = {i: list(v) for i, v in cur.items()}
             for i, v in nd.items():
                 if i not in new or v[0] > new[i][0] or (v[0] == new[i][0] and _TSU_RANK[v[1]] > _TSU_RANK[new[i][1]]):
                     new[i] = list(v)
                     ups = True
-            if si >= 2:  # 観測が予想を下回る予報区は1段階ずつ切り替える
+            if w > 0:  # 観測が予想を下回る予報区は1段階ずつ切り替える
                 for i in list(new):
                     lv = new[i][0]
                     nl = nd[i][0] if i in nd else 0
@@ -549,8 +615,14 @@ def tsunami_for_quake(lat0, lon0, mag, depth, t_p1=0.0, t_eew_end=0.0):
                         dns[i] = (lv, lv - 1)
             if any(v[0] >= 2 for v in new.values()):
                 new = {i: v for i, v in new.items() if v[0] >= 2}
-        if not new or new == cur:
+        if msched:
+            info_m = (mm, gflag, extra[0])
+        else:
+            info_m = (round(mm, 1), bool(gflag or (si == 0 and mag >= 8.0)), False)
+        m_changed = msched is not None and shown is not None and info_m != shown
+        if not new or (new == cur and not m_changed):
             continue
+        shown = info_m
         no += 1
         top = max(v[0] for v in new.values())
         if no == 1:
@@ -568,8 +640,9 @@ def tsunami_for_quake(lat0, lon0, mag, depth, t_p1=0.0, t_eew_end=0.0):
                 "t": float(ts_),
                 "no": no,
                 "kind": kind,
-                "mag": round(mm, 1),
-                "giant": bool(gflag or (si == 0 and mag >= 8.0)),
+                "mag": info_m[0],
+                "giant": info_m[1],
+                "ge": info_m[2],
                 "text": text,
                 "areas": [
                     {"i": i, "lv": v[0], "hl": v[1], "ts": round(float(tm[i]), 1), "imm": bool(tm[i] <= ts_ + 60.0)}
@@ -613,13 +686,15 @@ def tsunami_for_quake(lat0, lon0, mag, depth, t_p1=0.0, t_eew_end=0.0):
             TSU_LVN[o] + ("を解除します。" if nl == 0 else "を" + TSU_LVN[nl] + "に切り替えます。")
             for o, nl in sorted(phr, reverse=True)
         )
+        mb = _m_at(msched, tb) if msched else (round(m2, 1), False, False)
         res["reports"].append(
             {
                 "t": float(tb),
                 "no": no,
                 "kind": "switch" if cur else "cancel",
-                "mag": round(m2, 1),
-                "giant": False,
+                "mag": mb[0],
+                "giant": mb[1],
+                "ge": mb[2],
                 "text": txt,
                 "areas": [
                     {"i": i, "lv": v[0], "hl": v[1], "ts": round(float(tm[i]), 1), "imm": False}
@@ -635,9 +710,11 @@ def tsunami_for_quake(lat0, lon0, mag, depth, t_p1=0.0, t_eew_end=0.0):
     per0 = min(
         3300.0, 900.0 * 10.0 ** (0.4 * (mag - 7.5))
     )  # 押しから次の押しまでの周期[秒]（M7.5以下は15分、M9で約55分）
+    seed = int(abs(lat0 * 1000 + lon0 * 100 + mag * 10 + depth)) % (2**31)
     for i in sorted(ever):
         if Ht[i] < 0.1:
             continue
+        rng = np.random.default_rng([seed, int(i)])  # 予報区ごとの乱数: 発表内容が変わっても観測される波は同じ
         tt, prev, m = float(t_true[i]), 0.0, []
         d0 = 1 if rng.random() < 0.7 else -1  # 第1波が押し波か引き波か
         per = per0 * float(np.exp(rng.normal(0, 0.2))) * (1.3 if _TSU_AMP[i] <= 0.45 else 1.0)  # 湾・内海は周期が長い
