@@ -208,15 +208,6 @@ function simMsg(m) {
   } else if (k === 'final') {
     const r = qk.eew.reports.find((x) => x.no === v);
     if (r) r.final = true;
-  } else if (k === 'cut') {
-    // 後から起きた地震が、この発表の続報として合流する: その時刻以降の報を取り消し、発表を再び続行中にする
-    if (qk.eew) {
-      qk.eew.reports = qk.eew.reports.filter((r) => r.t < m.t);
-      const L = qk.eew.reports;
-      if (L.length) L[L.length - 1].final = false;
-    }
-    qk.eewDone = false;
-    qk.eewUpto = Math.min(qk.eewUpto || 0, m.t);
   } else if (k === 'none') {
     qk.eew = null;
     qk.eewDone = true;
