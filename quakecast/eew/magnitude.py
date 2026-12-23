@@ -179,8 +179,20 @@ def estimate_mag(avail, tp_n, lat_e, lon_e, dep_e, t0_e, t_data, rt, tau, rng, n
         if mo is not None and mo > mag + 0.3:
             mag = mo - 0.1
     # 観測波形が短いうちは大地震の規模を過小評価する（経過時間とともに上限が上がる）
-    msat = 6.2 + 0.95 * math.log2(1.0 + max(tau, 0.0) / 3.0)
+    msat = _mag_cap(tau)
     return min(mag, msat), mag > msat  # (推定M, 上限に頭打ち中=まだ規模が成長中か)
+
+
+# 検知からの秒数ごとの推定Mの上限。気象庁の実発表（能登2024・熊本2016・東北2011・胆振2018・福島沖2021）の
+# 各報のMの育ち方に合わせた値（data/eew_reference.json と tools/eval_eew.py で確認する）。
+_CAP_T = [0.0, 4.0, 6.0, 10.0, 15.0, 22.0, 35.0, 65.0, 100.0]
+_CAP_M = [5.5, 5.8, 6.1, 6.6, 7.0, 7.3, 7.7, 8.2, 9.5]
+
+
+def _mag_cap(tau):
+    if tau >= _CAP_T[-1]:  # 十分に時間がたてば、上限はほぼ効かない
+        return 6.2 + 0.95 * math.log2(1.0 + tau / 3.0)
+    return float(np.interp(tau, _CAP_T, _CAP_M))
 
 
 EEW_OBS_MAG_FROM_S = 40.0  # 検知からこの秒数が過ぎたら、最大震度の観測からの推定も併用する（巨大地震の過小評価の補正）
