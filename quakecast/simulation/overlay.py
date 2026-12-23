@@ -198,6 +198,13 @@ class Overlay:
             c["hypo"] = None if q.get("aft") else _locate_observed(c["tp"], q)
         return c["hypo"]
 
+    def _tsu_with_info_mag(self, i, msched):
+        """地震iの津波情報を、地震情報で発表するMを使って作り直す（控えてある計算結果は書き換えない）"""
+        u = self.units[i]
+        if u["q"]["mag"] < AFT_LITE_MAG:  # 小さい地震は津波を計算しない
+            return copy.deepcopy(u["tsu"])
+        return tsunami_unit(u["q"], u["core"], msched)
+
     def cores(self):
         """EEWのストリームに渡す (tp, rt, t_end) のリスト"""
         return [(u["core"]["tp"], u["core"]["rt"], u["core"]["t_end"]) for u in self.units]
@@ -222,7 +229,8 @@ class Overlay:
 
     def qpay(self, i):
         u = self.units[i]
-        return self._qpay(u["q"], u["core"], copy.deepcopy(u["tsu"]))
+        # 津波情報は地震情報のMが決まってから agg() で送る（ここで送ると、別のMが一瞬表示される）
+        return self._qpay(u["q"], u["core"], {"reports": [], "obs": [], "end": 0.0})
 
     def window(self, i, gz=False):
         """地震iの震度フレームだけ（開始フレームd・長さn・int8）。受け取った側が最大値で重ね合わせる"""
@@ -238,7 +246,20 @@ class Overlay:
     def agg(self):
         """地震が増えるたびに変わる集計値（震度フレーム・各地震のP/S曲線は含まない）"""
         tsus = copy.deepcopy([u["tsu"] for u in self.units])
-        info = build_info(self.quakes, self.groups, self.grp_rt, tsus, self.dt, self.obs_mag, self.obs_hypo) if self.monitor else None
+        info = (
+            build_info(
+                self.quakes,
+                self.groups,
+                self.grp_rt,
+                tsus,
+                self.dt,
+                self.obs_mag,
+                self.obs_hypo,
+                self._tsu_with_info_mag,
+            )
+            if self.monitor
+            else None
+        )
         vmax = float(self.m01_all.max())
         cls, label = shindo_class(vmax)
         return {
@@ -252,7 +273,9 @@ class Overlay:
             "tsuPhase": tsunami_phase(tsus),
             "info": info,
             "ett": eew_tt_payload(self.nf) if self.monitor else None,
-            "tsus": {str(i): ts for i, ts in enumerate(tsus) if ts.get("reports")},
+            "tsus": {
+                str(i): ts for i, ts in enumerate(tsus) if ts.get("reports") or self.units[i]["tsu"]["reports"]
+            },
         }
 
     def base(self, gz=False):
@@ -262,7 +285,11 @@ class Overlay:
             [u["tsu"] for u in self.units]
         )  # 津波なし付加文の時刻調整は、保存している結果を書き換えないようコピーに対して行う
         info = (
-            build_info(quakes, self.groups, self.grp_rt, tsus, self.dt, self.obs_mag, self.obs_hypo) if self.monitor else None
+            build_info(
+                quakes, self.groups, self.grp_rt, tsus, self.dt, self.obs_mag, self.obs_hypo, self._tsu_with_info_mag
+            )
+            if self.monitor
+            else None
         )  # 津波なし付加文の時刻をここで確定させる（tsuEndより先に）
         qz = np.empty(self.rt_all.shape, dtype=np.int8)
         for a_ in range(0, self.nf, 256):  # 一時配列を小さく保つため、256フレームずつ量子化する

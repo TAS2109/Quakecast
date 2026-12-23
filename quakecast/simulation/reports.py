@@ -111,11 +111,12 @@ def _obs_mag(mag_fn, i, t):
     return None if m is None else round(float(m), 1)
 
 
-def build_info(quakes, groups, grp_rt, tsus, dt, mag_fn, hypo_fn=None):
+def build_info(quakes, groups, grp_rt, tsus, dt, mag_fn, hypo_fn=None, tsu_fn=None):
     """グループごとの情報発表タイムライン（全地震を通した時間軸[秒]）。
     grp_rt[k]: グループkの (開始フレーム, 全観測点のリアルタイム震度フレーム[窓のみ])（グループ内の地震の最大値）
     hypo_fn(i): 地震iの、P波の到達時刻から推定した震源 (緯度, 経度, 深さkm)（推定しない地震はNone）
-    mag_fn(i, t): 地震iの、発生からt秒までの観測震度から推定したM（推定できなければNone）。ユーザー設定のMは使わない"""
+    mag_fn(i, t): 地震iの、発生からt秒までの観測震度から推定したM（推定できなければNone）。ユーザー設定のMは使わない
+    tsu_fn(i, msched): 地震情報で発表するMを使って地震iの津波情報を作り直す（tsus[i] を置き換える）"""
     la = ST_AREA[ST_LAND]
     nA = int(ST_AREA.max()) + 1
 
@@ -196,16 +197,6 @@ def build_info(quakes, groups, grp_rt, tsus, dt, mag_fn, hypo_fn=None):
                 tg1=q["delay"] + 1500.0 + float(rng.integers(-120, 121)),
                 tg2=q["delay"] + 3300.0 + float(rng.integers(-180, 181)),
             )
-        # 津波に関する付加文は、その情報の発表時点の津波警報等の状況で決める（発表の約2分先まで見込む）
-        trep = sorted((r["t"], max([a["lv"] for a in r["areas"]] or [0])) for i in g for r in tsus[i]["reports"])
-        later_any = any(l_ > 0 for _, l_ in trep)
-
-        def tsu_at(t):
-            top = max([l_ for tt, l_ in trep if tt <= t + 120.0] or [0])
-            if top == 0:
-                return 3 if later_any else 0  # 3: 津波の影響は調査中
-            return 1 if top == 1 else 2
-
         def mem_at(t, upto):
             res = []
             for m in members[: upto + 1]:
@@ -262,14 +253,14 @@ def build_info(quakes, groups, grp_rt, tsus, dt, mag_fn, hypo_fn=None):
             tg = t_sok
             for j, m in enumerate(members):
                 tg = max(m["delay"] + 150.0 + jit("gen%d" % j, -10, 11), (t_sok + 30.0) if j == 0 else (tg + 20.0))
-                add(tg, "gensen", j > 0, mem=mem_at(tg, j), tsu=tsu_at(tg))
+                add(tg, "gensen", j > 0, mem=mem_at(tg, j), tsu=None)
         else:
             tg = t0g + 240.0
         minc = 3 if peak_cls >= 3 else 1
         ts_ = tg
         for j, m in enumerate(members):
             ts_ = max(m["delay"] + 300.0 + jit("gs%d" % j, -10, 11), ts_ + 60.0)
-            add(ts_, "gs", j > 0, mem=mem_at(ts_, j), areas=areas_ge(row_at(ts_), minc), tsu=tsu_at(ts_), minc=minc)
+            add(ts_, "gs", j > 0, mem=mem_at(ts_, j), areas=areas_ge(row_at(ts_), minc), tsu=None, minc=minc)
         tk = max(tlast + 360.0, ts_ + 30.0)
         for n_, tt in enumerate((tk, tk + 240.0)):  # 各地の震度に関する情報（初報と更新）
             add(tt, "kakuchi", n_ > 0, mem=mem_at(tt, len(members) - 1), areas=areas_ge(row_at(tt), 1, True))
@@ -281,7 +272,7 @@ def build_info(quakes, groups, grp_rt, tsus, dt, mag_fn, hypo_fn=None):
             for stage in (1, 2):
                 tgs = max(m["tg1" if stage == 1 else "tg2"] for m in gmem) + 1.0
                 old = [((-1 if stage == 1 else m["mag2"]) if m["giant"] else m["mag"]) for m in members]
-                add(tgs, "genkou", False, mem=mem_at(tgs, len(members) - 1), old=old, tsu=tsu_at(tgs))
+                add(tgs, "genkou", False, mem=mem_at(tgs, len(members) - 1), old=old, tsu=None)
         elif peak_cls >= 5:  # 震度5弱以上: 約25〜30分後に震源要素を精査して更新
             tgk = max(tlast + 1500.0 + jit("tgk", -60, 61), tk + 600.0)
             add(
@@ -290,12 +281,33 @@ def build_info(quakes, groups, grp_rt, tsus, dt, mag_fn, hypo_fn=None):
                 False,
                 mem=mem_at(tgk, len(members) - 1),
                 old=[m["mag1"] for m in members],
-                tsu=tsu_at(tgk),
+                tsu=None,
             )
         # 計測震度（小数第1位）は震度階級より大幅に遅れて発表する: 最後の地震の約2時間後の「各地の震度に関する情報」で初めて載せる
         tkm = max(tlast + 7200.0 + jit("tkm", -300, 301), tk + 3600.0)
         add(tkm, "kakuchi", True, mem=mem_at(tkm, len(members) - 1), areas=areas_ge(row_at(tkm), 1, True), dtl=True)
         rels.sort(key=lambda r: r["t"])
+        if tsu_fn:  # 津波情報は、地震情報で発表するMとその更新に合わせて作る
+            for k_, i in enumerate(srcs):
+                sched = []
+                for r in rels:
+                    if len(r.get("mem") or []) > k_:
+                        m = r["mem"][k_]
+                        v = (m["mag"], m["gst"], m["ge"])
+                        if not sched or v != sched[-1][1:]:
+                            sched.append((r["t"],) + v)
+                if sched:
+                    tsus[i] = tsu_fn(i, sched)
+        # 津波に関する付加文は、その情報の発表時点の津波警報等の状況で決める（発表の約2分先まで見込む）
+        trep = sorted((r["t"], max([a["lv"] for a in r["areas"]] or [0])) for i in g for r in tsus[i]["reports"])
+        later_any = any(l_ > 0 for _, l_ in trep)
+        for r in rels:
+            if "tsu" in r:
+                top = max([l_ for tt, l_ in trep if tt <= r["t"] + 120.0] or [0])
+                if top == 0:
+                    r["tsu"] = 3 if later_any else 0  # 3: 津波の影響は調査中
+                else:
+                    r["tsu"] = 1 if top == 1 else 2
         # 「この地震による津波の心配はありません」は、Mが初めて発表される情報（震源に関する情報／震源・震度に関する情報）に
         # 付く付加文なので、その発表時刻に合わせる（遠地は従来の遅い時刻を下回らない）
         tsunami_align_none(tsus, g, rels)
